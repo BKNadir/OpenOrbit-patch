@@ -1229,7 +1229,7 @@ PILC.push({ id: 'combat', tab: 'combat', order: 10, build: () => {
       pilCheck('avoid_aggressive', T('Avoid aggressive aliens'),
         T('While fighting or patrolling, keep away from the aggressive aliens that are not attacking yet.')),
       pilCheck('clear_path', T('Clear the map'),
-        T('In every Auto Mode mode, attack every alien met on the way (passive ones too) and hostile pilots: player bots and players of another company or of a clan at war (clan mates, group members, alliances and non-aggression pacts are left alone), then go on to the mode's target. Off: only the mode's own targets.')),
+        T('In every Auto Mode mode, attack every alien met on the way (passive ones too) and hostile pilots: player bots and players of another company or of a clan at war (clan mates, group members, alliances and non-aggression pacts are left alone), then go on to the mode\'s target. Off: only the mode\'s own targets.')),
       pilCheck('defend', T('Defend the work map'),
         T('On the map the mode works on (hunting, mining, the quest), fight back against the aliens attacking the ship. Off: it ignores them and goes on.'))),
     h('p', { class: 'desc', style: { marginTop: '12px' } }, T('Fire RCB-140 / RSB-75 each time their 3 s cooldown ends (RCB-140 first), then go back to the normal ammo.')),
