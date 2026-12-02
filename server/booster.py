@@ -25,6 +25,14 @@ ATTRS = ['ABILITY_COOLDOWN_TIME', 'COLLECT_RESOURCES', 'COLLECT_RESOURCES_NEWBIE
 MOD_KEYS = {'DAMAGE': ('laser', 'rocket'), 'HITPOINTS': ('hp',), 'SHIELD': ('shield',), 'SHIELD_REGENERATION': ('shield_regen',),
             'REPAIR': ('repair',), 'EXPERIENCE_POINTS': ('ep',), 'HONOUR_POINTS': ('honor',), 'COLLECT_RESOURCES': ('cargo',),
             'ABILITY_COOLDOWN_TIME': ('cooldown',)}
+# The client makes a PlayerBoosterItem with its own BindableCountDown for every boostedDetailsUpdate entry, and every countdown restarts a
+# coroutine (and reloads its icon) once a second. With the accumulated boosters over dozens of types that was dozens of native coroutine and
+# sprite calls per second; the client then crashed inside UnityPlayer (access violation, crash dumps of 2026-11-23, 11-30 and 12-02, in
+# BindableCountDown/UpdateBoosterTime and in SpriteAtlas.GetSprite). Send only this many timers; the effects of every active booster still go
+# to the client in boostedAttributes. The set is the first ones in the profile's stored order (the types this pilot has had longest): it must
+# stay stable, because a removed PlayerBoosterItem's countdown keeps running in the client (its loop restarts itself; removal does not stop it),
+# so sending a different set later would only add more per-second countdowns.
+DETAILS_MAX = 10
 
 
 def mod(name, **f):
@@ -115,14 +123,22 @@ def tick(p, now, dt):
 
 
 def update_cmd(p, removed=(), now=None):
+    """The client's booster list: the effects of every active booster, but at most DETAILS_MAX timers (always the same types, see DETAILS_MAX).
+    Every timer runs a per-second countdown in the client; sending all of them (dozens with the boosters collected over time) crashed the client.
+    The entries left out are sent in boostedDetailsRemove so a client started before this change drops them (an unknown key is a no-op)."""
+    now = now or time.time()
+    act = active(p, now)                       # lootId -> seconds left, in the profile's stored order
+    visible = list(act)[:DETAILS_MAX]
+    shown = set(visible)
+    gone = sorted(set(removed) | (set(act) - shown))
     v = values(p, now)
     return ('AttributeBoosterUpdateCommand', dict(
         boostedAttributes=[mod('BoosterUpdateModule', attributeType=a, value=float(v.get(a, 0))) for a in ATTRS],
-        boostedDetailsUpdate=[mod('BoosterPlayerDetailModule', lootId=l, secondsLeft=int(s)) for l, s in sorted(active(p, now).items())],
+        boostedDetailsUpdate=[mod('BoosterPlayerDetailModule', lootId=l, secondsLeft=int(act[l])) for l in visible],
         # the removed one is also a BoosterPlayerDetailModule: the client deletes the row by its key (class id + lootId)
         # (BoosterModel.RemoveItem); when the base class BoosterDetailModule was sent, the key did not match and the row's time stayed
         # frozen (live test 2026-10-17)
-        boostedDetailsRemove=[mod('BoosterPlayerDetailModule', lootId=l, secondsLeft=0) for l in removed]))
+        boostedDetailsRemove=[mod('BoosterPlayerDetailModule', lootId=l, secondsLeft=0) for l in gone]))
 
 
 def drop_for(npc_name):
