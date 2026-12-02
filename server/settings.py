@@ -95,6 +95,9 @@ SCHEMA = [
     _b('company_pvp', 'Attacking your own company', 'combat', "You can attack players and bots from your own company (as in the game): forbidden on your company's "
                                                              'X-1 and X-2 maps, destroying them brings a penalty. When off, you cannot attack your own company '
                                                              '(except clans at war).', default=True),
+    _b('particle_allies', 'Particle weapons hit allies', 'combat', "The particle cannon's jump and chain (Helios, Indra) and the Singularity Drive's field also "
+                                                                   'damage ships of your company, your clan (alliance, non-aggression pact) and your group. When off, '
+                                                                   'these area effects spare them; aliens and other ships are still hit.'),
     _c('radiation', 'Radiation damage', 'combat', 'Hull damage from radiation outside the map border. 0: radiation does no harm.', lo=0.0, hi=5.0, limit=100.0),
     _c('cbs_hp', 'Clan Battle Station HP', 'combat', "Health and shield of every Clan Battle Station module (yours, bot clans' and rival clans'). When "
                                                      "changed, the modules' current health scales proportionally; in-game bars refresh when you re-enter "

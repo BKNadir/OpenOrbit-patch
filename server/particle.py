@@ -20,6 +20,8 @@ In flight (Atis, in the world's loop):
       multiplier (3-10 drives), after 6 Apex/Prime the field is 900 (the client's package descriptions). With AGS-X on, it fires on its
       own on a laser attack.
 The breakers' and lenses' defense is against player weapons (with bot players, Stage 11).
+Area effects (cannon jump and chain, drive field, aftershock) spare friendly bot ships (same company, clan alliance or non-aggression
+pact, group) while the panel's "Particle weapons hit allies" is off (settings.py).
 """
 import json, math, os, random, time
 
@@ -430,10 +432,27 @@ class Shot:
         nx, ny = n.mover.pos(now)
         return math.hypot(nx - hx, ny - hy) <= rng
 
+    def ally(self, b):
+        """A friendly bot ship (world.threat_count's rule): the same company, the same clan, a clan alliance or non-aggression pact, or the
+        player's group. The panel's "Particle weapons hit allies" off spares these in the cannon's jump/chain and the drive's field."""
+        pl = self.p.d['pilot']
+        mine = int(pl.get('clanId') or 0)
+        theirs = int(b.k.get('clan') or 0)
+        if int(b.company) == int(pl.get('factionId') or 0) or self.w.is_group_member(b.uid):
+            return True
+        if mine and mine == theirs:
+            return True
+        import clan as KL
+        return KL.clan_relation(mine, theirs) in (1, 2)          # 1 alliance, 2 non-aggression
+
     def others(self, x, y, radius, skip, now):
+        """The ships an area effect (Helios jump, Indra chain, drive field, aftershock) catches, nearest first."""
         out = []
+        spare = not SET.get('particle_allies')                 # off: allied ships are not caught (user request 2026-12-02)
         for m in self.w.npcs.values():
             if m.alive and m.id not in skip and not m.d.get('friendly'):
+                if spare and m.bot is not None and self.ally(m.bot):
+                    continue
                 mx, my = m.mover.pos(now)
                 d = math.hypot(mx - x, my - y)
                 if d <= radius:
