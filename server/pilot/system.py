@@ -399,6 +399,13 @@ class Pilot:
             self.heal_track = None
             self.stop('no_repair', home=False)
 
+    @staticmethod
+    def under_attack(s):
+        """A damageable alien attacking the ship is within its laser range (a quest step that waits, such as the Cubikon's summon,
+        fights it instead of standing still)."""
+        hx, hy = s['hero']
+        return any(n['ok'] and n['engaged'] and not n.get('forbidden') and B.dist(hx, hy, n['x'], n['y']) <= s['R'] for n in s['npcs'])
+
     def track_target(self, s, it, d, now):
         """The target lost no HP / shield for stuck_sec while in range (out of range or in a safe zone the clock waits): it is left alone
         for IGNORE_SEC -> whether it was dropped."""
@@ -444,6 +451,11 @@ class Pilot:
         def errand():
             label = MODES.goal(self, s, now)
             self.errand = label or ''
+            if label == 'quest_summon' and cfg['defend'] and self.under_attack(s):
+                # waiting for the Cubikon's swarm: fight off what attacks meanwhile (the rocket stays fired, the step goes on
+                # once nothing is on the ship); the Smart Bomb covers the swarm itself (tasks/support.bomb)
+                self.errand = ''
+                return False
             if label:
                 self.drop_target()
                 self.mode = label

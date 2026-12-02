@@ -125,6 +125,10 @@ TOP = {
         'start_pct': ('int', 30, 0, 99),           # % shield: below it, SAB-50 on the shielded aliens
         'stop_pct': ('int', 80, 1, 100),           # % shield: back to the normal ammo once it is reached again
     }),
+    'smart_bomb': ('block', None, {                # SMB-01 dropped on the ship when it is surrounded (needs 10 mines and 100 Xenomit)
+        'enabled': ('bool', True),
+        'count': ('int', 4, 1, 30),                # aliens attacking within its blast radius
+    }),
 }
 SAB_AMMO = 'ammunition_laser_sab-50'
 

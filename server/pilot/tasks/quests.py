@@ -196,9 +196,13 @@ def summon(pilot, s, g, now):
         del fired[nid]                              # destroyed (or gone): forget it
     if now - fired.get(cub['id'], -1e9) < SUMMON_WAIT:
         # One rocket went; the swarm comes out a few seconds later. Leave the summoner alone meanwhile (no second rocket, no laser):
-        # with a strong ship the extra damage kills it before its summon, and the goal never moves on.
-        if d > SUMMON_HOLD:
-            act.move_to(cub['x'] + (hx - cub['x']) * SUMMON_HOLD / d, cub['y'] + (hy - cub['y']) * SUMMON_HOLD / d, now)
+        # with a strong ship the extra damage kills it before its summon, and the goal never moves on. The wait stays just outside the
+        # Smart Bomb's blast (it must not hit the summoner) and inside its swarm's leash, so the helpers can be bombed as they come.
+        hold = SUMMON_HOLD
+        if (pilot.cfg.get('smart_bomb') or {}).get('enabled'):
+            hold = min(1500, max(SUMMON_HOLD, act.smart_bomb_radius() + 300))
+        if d > hold:
+            act.move_to(cub['x'] + (hx - cub['x']) * hold / d, cub['y'] + (hy - cub['y']) * hold / d, now)
         return 'quest_summon'
     if (pilot.quest_rules or {}).get('no_rocket'):
         set_aside(pilot, g, now, 'rocket_forbidden')       # another active quest fails on rocket ammo

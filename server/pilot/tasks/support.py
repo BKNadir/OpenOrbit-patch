@@ -2,7 +2,9 @@
   - item rules (pilot.json support.rules): an ability or technology fired when its condition holds (HP / shield below a share, while
     fighting, against a big alien, or as soon as it is ready);
   - config switch (config_switch): when the shield runs low, the other config if the shield it kept is fuller;
-  - P.E.T. (pet): launched with the chosen gear, another gear below a share of HP, repaired when destroyed (within a uridium limit)."""
+  - P.E.T. (pet): launched with the chosen gear, another gear below a share of HP, repaired when destroyed (within a uridium limit);
+  - Smart Bomb (smart_bomb): the SMB-01 dropped on the ship when the aliens attacking it crowd into its blast radius (it works in
+    every mode and during the quests' steps, which do not stop for an attacker)."""
 from .. import brain as B
 
 CHECK_SEC = 0.5
@@ -18,6 +20,23 @@ def run(pilot, s, now):
     rules(pilot, s, now)
     config(pilot, s, now)
     pet(pilot, s, now)
+    bomb(pilot, s, now)
+
+
+def bomb(pilot, s, now):
+    """Smart Bomb: the aliens attacking the ship crowd into its blast radius -> drop it (10 mines and 100 Xenomit, 60 s cooldown).
+    A forbidden alien in the radius holds it: the blast would destroy it, and an active quest fails on that."""
+    c, act = pilot.cfg['smart_bomb'], pilot.act
+    if not c['enabled'] or not act.smart_bomb_ready(now):
+        return
+    hx, hy = s['hero']
+    r = act.smart_bomb_radius()
+    near = [n for n in s['npcs'] if B.dist(hx, hy, n['x'], n['y']) <= r]
+    if any(n.get('forbidden') for n in near):
+        return
+    count = sum(1 for n in near if n['ok'] and n['engaged'])
+    if count >= c['count'] and act.smart_bomb(now):
+        pilot.note('Smart Bomb: {0} aliens around.', count)
 
 
 def shield_pct(s):

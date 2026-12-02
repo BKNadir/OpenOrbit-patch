@@ -2,6 +2,7 @@
 them), ship abilities (ship_ability.py, World.abilities), technologies (technology.py, World.tech), the config switch (Shop.switch_config,
 as game.py's "S|CFG|n" handler does it) and the P.E.T. (pet.py, World.pet)."""
 import combat_items as CIT
+import extras as EX
 import pet as PETM
 import ship_ability as SA
 import technology as TECH
@@ -68,6 +69,24 @@ class Combat:
             return False
         w.items.launcher_fire(now, n)
         return True
+
+    def smart_bomb_radius(self):
+        """The Smart Bomb's blast radius around the ship (CombatItems' blast, widened by the Explosives bonus)."""
+        return CIT.S['smart_bomb']['radius'] * max(0.0, 1 + self.p.mods().get('mine_radius', 0))
+
+    def smart_bomb_ready(self, now):
+        """The Smart Bomb (SMB-01) could be dropped now: fitted, off its cooldown, with its 10 mines and 100 Xenomit, not on the start
+        map or in a galaxy gate (CombatItems.smart_bomb's own rules)."""
+        w, c = self.w, CIT.S['smart_bomb']
+        return (EX.has(self.p, 'smart_bomb') and not w.hero_dead and not w.jumping and not w.items.start_map()
+                and not CIT.gate_map(w.map_id) and w.items.ready(c['cooldown_group'], now) and CIT.mine_uses(self.p, c) >= 1)
+
+    def smart_bomb(self, now):
+        """Drop the Smart Bomb on the ship (every alien in its radius takes the blast) -> whether it exploded."""
+        if not self.smart_bomb_ready(now):
+            return False
+        self.w.items.smart_bomb(now)
+        return not self.w.items.ready(CIT.S['smart_bomb']['cooldown_group'], now)
 
     # ------------------------------------------------------------ abilities and technologies
     def owned_abilities(self):
