@@ -26,6 +26,7 @@ EDGE = 400                  # keep this far from the map edge (radiation)
 RING_POINTS = 16
 DANGER_W, PATH_W = 4000, 1500   # a point's score: its depth in threat zones and the depth of the way there, against the distance to fly
 PRIORITY_W = 4000           # a priority alien counts as this much closer than it is
+COMMANDO_W = 10 ** 7        # an Infiltration commando comes before any ordinary alien, however far
 WAY_CHECK = 6               # on a map with walls: the distance flown around them is worked out for this many best candidates
 LURE_HP = 70                # % HP: below it the ship does not go into an immobile alien's zone to draw a target out
 LURE_HITS = 4               # a lure only if HP + shield take this many shots of the immobile alien (Mindfire Behemoth: 145k)
@@ -246,15 +247,16 @@ def pick_target(s, cfg):
     side by side near aggressive aliens, then flew off to a "clear" one far away); a clear target nearly as close is still preferred.
     Only inside the drawn work area and outside the areas to avoid; a priority alien counts as PRIORITY_W closer. Behind walls: by_way."""
     ignore = cfg.get('ignore') or ()
-    cand = [n for n in s['npcs'] if n['ok'] and n['allowed'] and n['id'] not in ignore and takes(n['x'], n['y'], cfg)]
+    cand = [n for n in s['npcs'] if n['ok'] and n['allowed'] and n['id'] not in ignore
+            and (n.get('commando') or takes(n['x'], n['y'], cfg))]     # the commando team is taken wherever it is
 
     zones = s.get('statics') or ()
     if zones:                                       # inside an immobile alien's zone: from outside it, else a lure (enough HP)
-        cand = [n for n in cand if not needs_lure(s, cfg, n) or can_lure(s, cfg, n)]
+        cand = [n for n in cand if n.get('commando') or not needs_lure(s, cfg, n) or can_lure(s, cfg, n)]
     other = danger_but(s, cfg) if cfg['avoid_aggressive'] and cand else None     # = danger(x, y, threats(s, cfg, id))
 
     def score(n, d):
-        d -= PRIORITY_W if n.get('priority') else 0
+        d -= COMMANDO_W if n.get('commando') else PRIORITY_W if n.get('priority') else 0
         if zones and danger(n['x'], n['y'], zones):
             d += DANGER_W * danger(n['x'], n['y'], zones) + (LURE_W if needs_lure(s, cfg, n) else 0)
         return d + DANGER_W * other(n['x'], n['y'], n['id']) if cfg['avoid_aggressive'] else d

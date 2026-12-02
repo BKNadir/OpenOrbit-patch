@@ -3664,5 +3664,11 @@
 "Loadout not found.": "Préréglage introuvable.",
 "Unknown action: %s": "Action inconnue : %s",
 "No free item to drag here; drop an equipped item here to unequip it.": "Aucun objet libre à faire glisser ici ; déposez un objet équipé ici pour le déséquiper.",
-"This item goes in another slot.": "Cet objet va dans un autre emplacement."
+"This item goes in another slot.": "Cet objet va dans un autre emplacement.",
+"Commando hunt (Infiltration)": "Chasse au commando (Infiltration)",
+"While the Infiltration event has a commando team, the bot flies to its map, hunts the team for your company’s points and then goes back to its normal hunt. The commandos are targeted even while still hidden, and they are drawn on the live map.": "Quand l’événement Infiltration a une équipe de commandos, le bot va sur sa carte, chasse l’équipe pour les points de votre société, puis revient à sa chasse normale. Les commandos sont ciblés même encore cachés et sont affichés sur la carte en direct.",
+"Hunt the commando team automatically": "Chasser automatiquement l’équipe de commandos",
+"Only during the event’s rounds (evening hours); the bot leaves ordinary aliens alone until the team is destroyed or escapes.": "Uniquement pendant les manches de l’événement (heures du soir) ; le bot laisse les aliens ordinaires tranquilles jusqu’à ce que l’équipe soit détruite ou s’échappe.",
+"Commando": "Commando",
+"Infiltration team": "Équipe d’infiltration"
 }

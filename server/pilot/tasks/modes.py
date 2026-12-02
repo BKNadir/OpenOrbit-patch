@@ -6,6 +6,8 @@ resupply, enemy pilots, after a death, stop conditions) run in every mode.
   mining  harvests the chosen ores on the Mining maps and sells the cargo at the base; it does not hunt, it only fights back
 A mode with nothing left to do (gate done / not built / out of lives, no quest to play) goes on with its 'then' setting: stop, or another
 mode (Pilot.mode_end; the running mode is Pilot.run_mode, the chosen one stays in the settings). Inside any gate map the waves are fought."""
+import time
+
 from . import economy as ECON, gates as GATES, quests as QUESTS, stop as STOP, travel as TRAVEL
 
 NAMES = {'hunt': 'Hunt', 'gate': 'Galaxy gate', 'quest': 'Quests', 'mining': 'Mining'}
@@ -41,12 +43,37 @@ def ore_settings(pilot):
     return pilot.cfg['mining'] if m == 'mining' else pilot.cfg['ore']
 
 
+def commando_info(pilot, now=None):
+    """The session's Infiltration system and its running round -> (inf, round) or (None, None). Hunt's commando option uses the round's map
+    and aliens (infiltration.py: the team is hidden until hit and the company gets a point when the team is destroyed)."""
+    inf = getattr(getattr(getattr(pilot, 'session', None), 'extra', None), 'infiltration', None)
+    if inf is None or not inf.active(now):
+        return None, None
+    r = getattr(inf, 'round', None)
+    return (inf, r) if r and r.get('map') else (None, None)
+
+
+def priority_map(pilot, now=None):
+    """The map the commando hunt must go to now (the running Infiltration round), or None: only in Hunt mode and with its commando
+    option, and only when the bot can enter that map."""
+    if current(pilot) != 'hunt' or not pilot.cfg['travel'].get('commando'):
+        return None
+    inf, r = commando_info(pilot, now)
+    if not inf or not r or not pilot.act.can_enter(r['map']) or pilot.unsafe.get(int(r['map']), 0) > (time.time() if now is None else now):
+        return None
+    return int(r['map'])
+
+
 def maps(pilot, now):
-    """The running mode's maps (in order), without the ones avoided for a while (enemy pilots) unless nothing else is left."""
+    """The running mode's maps (in order), without the ones avoided for a while (enemy pilots) unless nothing else is left. In Hunt mode
+    with commando hunt, the Infiltration round's map comes first (and stays while the round runs)."""
     m, c = current(pilot), pilot.cfg
     start = [pilot.start_map] if pilot.start_map else []
     if m == 'hunt':
         out = c['travel']['maps'] or start
+        pr = priority_map(pilot, now)
+        if pr:
+            out = [pr] + [x for x in out if x != pr]
     elif m == 'quest':
         out = pilot.quest_maps or []
     elif m == 'mining':
@@ -57,8 +84,10 @@ def maps(pilot, now):
     return ok or [x for x in out if pilot.act.can_enter(x)]
 
 
-def leave_empty_sec(pilot):
+def leave_empty_sec(pilot, now=None):
     m, g = current(pilot), pilot.quest_goal
+    if m == 'hunt' and priority_map(pilot, now):
+        return 0                                        # a commando round is running: do not rotate away from its map
     grind = m == 'quest' and g and g['kind'] == 'grind' and pilot.quest_maps       # a grind goal rotates the Hunt travel maps
     return pilot.cfg['travel']['leave_empty_sec'] if m == 'hunt' or grind else pilot.cfg['mining']['leave_empty_sec'] if m == 'mining' else 0
 

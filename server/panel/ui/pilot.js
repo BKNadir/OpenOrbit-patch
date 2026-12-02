@@ -738,10 +738,12 @@ function pilDraw(now) {
     live.add('n' + id);
     if (id === target) targetPos = p;
     if (sx < -40 || sy < -40 || sx > W + 40 || sy > H + 40) continue;
-    const type = r.types[tip] || {}, hunted = f & 8, ignored = f & 32;
+    const type = r.types[tip] || {}, hunted = f & 8, ignored = f & 32, commando = f & 64;
     const a = hunted && !ignored ? 1 : 0.42;
     if (f & 2) { ctx.beginPath(); ctx.arc(sx, sy, IS * 0.62, 0, 7); ctx.fillStyle = 'rgba(255,93,108,.22)'; ctx.fill(); }
     if (f & 1) { ctx.beginPath(); ctx.arc(sx, sy, IS * 0.62, 0, 7); ctx.strokeStyle = `rgba(255,93,108,${(f & 2 ? 0.95 : 0.55) * a})`; ctx.lineWidth = f & 2 ? 2 : 1.25; ctx.stroke(); }
+    if (commando) { ctx.save(); ctx.beginPath(); ctx.arc(sx, sy, IS * 0.82, 0, 7); ctx.strokeStyle = 'rgba(255,214,74,.95)'; ctx.lineWidth = 2;
+      ctx.setLineDash([4, 3]); ctx.stroke(); ctx.restore(); }
     if (!pilDrawSprite(ctx, type.icon, sx, sy, IS, 0, a)) {
       ctx.globalAlpha = a; ctx.fillStyle = f & 1 ? '#ff5d6c' : '#b9c7da'; ctx.beginPath(); ctx.arc(sx, sy, 4, 0, 7); ctx.fill(); ctx.globalAlpha = 1;
     }
@@ -957,7 +959,7 @@ function pilTip(hit, px, py) {
     body = [h('div', { class: 'pil-tip-head' }, pilSprite(type.icon, 26), h('b', null, pilName(type.name))),
       row(T('HP'), hpPct + ' %'), row(T('Behaviour'), f & 2 ? T('Attacking you') : f & 1 ? T('Attacks you on sight') : T('Attacks only when hit')),
       row(T('Hunted here'), f & 8 ? T('Yes') : T('No')), f & 16 ? row(T('Priority'), T('Yes')) : null, f & 32 ? row(T('Left alone'), T('took no damage')) : null,
-      !(f & 4) ? row(T('Can be attacked'), T('No')) : null];
+      f & 64 ? row(T('Commando'), T('Infiltration team')) : null, !(f & 4) ? row(T('Can be attacked'), T('No')) : null];
   } else if (hit.kind === 'pilot') {
     const [, name, , , , , comp, ship, hostile, attacking] = hit.d;
     body = [h('div', { class: 'pil-tip-head' }, gameIcon(ship, 26, null, 'ship'), h('b', null, name)), row(T('Company'), PIL_COMPANY[comp]?.[0] || '—'),
@@ -1115,6 +1117,11 @@ PILC.push({ id: 'travel', tab: 'mode:hunt', order: 10, build: () => pilCard('glo
   T('The maps to hunt on, in order. The bot flies there through the portals; when a map has had nothing to hunt for a while it moves on to the next one.'),
   pilMapList('travel.maps', T('Empty: the bot stays on the map where it started.')),
   pilFields(field(T('Next map after (s) without aliens'), pilNum('travel.leave_empty_sec', 0, 3600, 10)))) });
+
+PILC.push({ id: 'commando', tab: 'mode:hunt', order: 15, build: () => pilCard('alien', T('Commando hunt (Infiltration)'),
+  T('While the Infiltration event has a commando team, the bot flies to its map, hunts the team for your company’s points and then goes back to its normal hunt. The commandos are targeted even while still hidden, and they are drawn on the live map.'),
+  pilCheck('travel.commando', T('Hunt the commando team automatically')),
+  h('p', { class: 'muted small', style: { margin: '6px 0 0' } }, T('Only during the event’s rounds (evening hours); the bot leaves ordinary aliens alone until the team is destroyed or escapes.'))) });
 
 PILC.push({ id: 'aliens', tab: ['mode:hunt', 'mode:quest'], order: 20, build: () => pilCard('alien', T('Aliens to hunt'),
   PIL.data.config.mode === 'quest' ? T('In Quests mode the quest picks the aliens; the stars still say which ones go first.') : null,

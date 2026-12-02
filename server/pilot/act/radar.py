@@ -7,7 +7,7 @@ Read only (under the world lock, like every act/ method)."""
 import map_layout as ML
 import map_links as H
 
-NPC_AGGRESSIVE, NPC_ENGAGED, NPC_OK, NPC_HUNTED, NPC_PRIORITY, NPC_IGNORED = 1, 2, 4, 8, 16, 32
+NPC_AGGRESSIVE, NPC_ENGAGED, NPC_OK, NPC_HUNTED, NPC_PRIORITY, NPC_IGNORED, NPC_COMMANDO = 1, 2, 4, 8, 16, 32, 64
 
 
 def _vel(mover, now, x, y):
@@ -26,8 +26,10 @@ class Radar:
         ammo = self.laser_ammo()
         ignore, hunted = cfg.get('ignore') or (), self.hunted(cfg)
         types, npcs = {}, []
+        view = cfg.get('commando_view')
         for n in list(w.npcs.values()):
-            if not self.visible_alien(n):
+            cmd = self.is_commando(n, cfg) or bool(view is not None and n.alive and getattr(n, 'infiltration', None) is view)
+            if not cmd and not self.visible_alien(n):
                 continue
             x, y = n.mover.pos(now)
             vx, vy = _vel(n.mover, now, x, y)
@@ -39,7 +41,8 @@ class Radar:
             f = ((NPC_AGGRESSIVE if w.aggressive(n) and not passive else 0) | (NPC_ENGAGED if n.engaged and not passive else 0)
                  | (NPC_OK if self.attackable(n, now, ammo) else 0)
                  | (NPC_HUNTED if hunted(n) else 0)
-                 | (NPC_PRIORITY if n.tip in (cfg.get('priority') or ()) else 0) | (NPC_IGNORED if n.id in ignore else 0))
+                 | (NPC_PRIORITY if n.tip in (cfg.get('priority') or ()) or cmd else 0) | (NPC_IGNORED if n.id in ignore else 0)
+                 | (NPC_COMMANDO if cmd else 0))
             hp_max = max(1, n.d.get('hp', 1))
             npcs.append([n.id, n.tip, int(x), int(y), vx, vy, max(0, min(100, round(100 * n.hp / hp_max))), f])
         ships = self.radar_ships(now)

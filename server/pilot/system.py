@@ -329,8 +329,14 @@ class Pilot:
                 for k in [k for k, t in d.items() if t <= now]:
                     del d[k]
         out = dict(self.cfg, aliens=self.cfg['aliens'].get(m, []), priority=self.cfg['priority'].get(m, []), hunting=MODES.allows(self, 'hunt'),
-                   forbid=(), work=z.get('work'), avoid=z.get('avoid') or [],
+                   forbid=(), work=z.get('work'), avoid=z.get('avoid') or [], commando=None, commando_only=False,
                    ignore={k for k, t in self.ignored.items() if t > now}, ignore_boxes={k for k, t in self.box_ignored.items() if t > now})
+        if MODES.current(self) == 'hunt' and not self.act.in_gate() and self.cfg['travel'].get('commando') and MODES.priority_map(self, now):
+            inf, r = MODES.commando_info(self, now)
+            if inf and r:
+                out.update(commando=inf, commando_only=True, commando_map=int(r['map']))
+                if r.get('killed', 0) >= r.get('count', 0):
+                    out['commando_only'] = False        # nothing left to kill (the round is about to clear)
         g, r = self.quest_goal, self.quest_rules
         if MODES.current(self) == 'quest' and g and r is not None:
             forbid = set(r['forbid'])
@@ -647,8 +653,14 @@ class Pilot:
         return out
 
     def radar(self, now):
-        """The live map with the ship's trail, the marks and what the bot is up to (its target, the portal and maps it heads for)."""
-        r = self.act.radar(now, self.hunt_cfg(now))
+        """The live map with the ship's trail, the marks and what the bot is up to (its target, the portal and maps it heads for).
+        The Infiltration commandos are drawn whenever the round is on the current map, even with commando hunt off (commando_view)."""
+        cfg = self.hunt_cfg(now)
+        if not cfg.get('commando'):
+            inf, rnd = MODES.commando_info(self, now)
+            if inf and rnd and int(rnd['map']) == int(self.act.map_id()):
+                cfg = dict(cfg, commando_view=inf)
+        r = self.act.radar(now, cfg)
         if r['map'] != self.trail_map:              # another map: its own trail and marks
             self.trail_map = r['map']
             self.trail.clear()

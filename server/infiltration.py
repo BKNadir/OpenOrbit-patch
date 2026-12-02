@@ -48,6 +48,10 @@ class Infiltration:
     def faction(self):
         return self.p.d['pilot'].get('factionId', 2)
 
+    def active(self, now=None):
+        """Whether the event period is on (the module's active(), as the event's system instance exposes it)."""
+        return active(now)
+
     def scores(self, now=None):
         """The company scores of this event period {'1','2','3'} (zero when the period changes)."""
         span = CAL.period(EVENT, now)
@@ -98,7 +102,11 @@ class Infiltration:
         self.round = dict(map=self.map_for(cls), class_name=cls, kinds=kinds, count=n, killed=0,
                           end_time=now + D.get('duration_sec', 600), spawned=False)
         self.log('   Infiltration: commando team %s (%d)' % (H.name(self.round['map']), n))
-        msgs = [legacy('0|A|STM|msg_infiltration_spawned_map_single|%%MAP%%|%s' % H.name(self.round['map'])), self.status_cmd(now)]
+        msgs = []
+        if self.world:                                # a team of an earlier round still on the map (kept state): it goes
+            with self.world.lock:
+                msgs += self.drop_stale(self.world)
+        msgs += [legacy('0|A|STM|msg_infiltration_spawned_map_single|%%MAP%%|%s' % H.name(self.round['map'])), self.status_cmd(now)]
         if self.world and int(self.world.map_id) == self.round['map']:
             self.spawn(self.world)
         return msgs
@@ -106,9 +114,17 @@ class Infiltration:
     def spawn(self, w):
         """The team's remaining commandos on this map (under the world lock or in attach)."""
         r = self.round
-        if not r or r['spawned'] or int(w.map_id) != r['map']:
+        if not r or int(w.map_id) != r['map'] or (r['spawned'] and r.get('world') is w):
             return
+        mine = [n for n in w.npcs.values() if n.alive and getattr(n, 'infiltration', None) is self
+                and getattr(n, 'infiltration_round', None) is r]
+        if mine:                                      # the map was left and its state kept (WORLD_CACHE): the team is still there
+            r['spawned'], r['world'], r['ids'] = True, w, [n.id for n in mine]
+            return
+        if r['spawned']:                              # the map was left (death, another map): the remaining team spawns on the new world
+            r['ids'] = []
         r['spawned'] = True
+        r['world'] = w
         mw, mh = H.map_size(w.map_id)
         cx, cy = random.randint(int(mw * 0.15), int(mw * 0.85)), random.randint(int(mh * 0.15), int(mh * 0.85))
         r['ids'] = []
@@ -120,6 +136,7 @@ class Infiltration:
                 n.hidden = True
                 n.reward_multiplier = D.get('reward_multiplier', 2)
                 n.infiltration = self                     # the team's owner (on a friend server the other player can hit it too)
+                n.infiltration_round = r                 # the round that spawned it (a kept map state may still hold an older team)
                 n.passive = True                     # commandos do not shoot (official FAQ 2013)
                 n.summoned = tip == D.get('hidden_boss', {}).get('type')       # the hidden boss does not respawn when it dies (the event's map check does not delete it either)
             n = w.spawn_npc_at(tip, cx + random.randint(-400, 400), cy + random.randint(-400, 400), prep=prep)
@@ -129,10 +146,19 @@ class Infiltration:
 
     def attach(self, world):
         self.world = world
+        msgs = self.drop_stale(world)
         if self.round and active():
             self.spawn(world)
-            return [self.status_cmd(), self.score_cmd()]
-        return [self.score_cmd()] if active() else []
+            return msgs + [self.status_cmd(), self.score_cmd()]
+        return msgs + ([self.score_cmd()] if active() else [])
+
+    def drop_stale(self, w):
+        """Remove the commandos of an earlier round still on this map: the map state (WORLD_CACHE) kept them when it was left."""
+        out = []
+        for n in list(w.npcs.values()):
+            if n.alive and getattr(n, 'infiltration', None) is self and getattr(n, 'infiltration_round', None) is not self.round:
+                out += w.remove_npc(n)
+        return out
 
     def login_msgs(self):
         return [self.status_cmd(), self.score_cmd()] if active() else []

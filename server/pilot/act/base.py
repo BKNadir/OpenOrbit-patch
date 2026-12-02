@@ -54,7 +54,8 @@ class Base:
         ammo = self.laser_ammo()
         hunted, forbid = self.hunted(cfg), cfg.get('forbid') or ()
         for n in w.npcs.values():
-            if not self.visible_alien(n):
+            cmd = self.is_commando(n, cfg)
+            if not cmd and not self.visible_alien(n):
                 continue
             x, y = n.mover.pos(now)
             px, py = n.mover.pos(now + 0.6)
@@ -64,10 +65,10 @@ class Base:
                 engaged=bool(n.engaged) and not passive, aggressive=w.aggressive(n) and not passive,
                 notice=n.d.get('notice_distance', W.COMBAT['npc_notice_distance']) * SET.multiplier('npc_notice'),
                 fire_range=w.npc_range(n), hp=n.hp, hp_max=n.d.get('hp', 1), shield=getattr(n, 'shield', 0), shield_max=n.d.get('shield', 0),
-                ok=self.attackable(n, now, ammo), forbidden=n.tip in forbid, static=n.speed() <= 0 and n.d.get('damage', 0) > 0,
+                ok=self.attackable(n, now, ammo), forbidden=n.tip in forbid, static=n.speed() <= 0 and n.d.get('damage', 0) > 0 and not cmd,
                 damage=n.d.get('damage', 0) * SET.multiplier('npc_damage'),
-                allowed=hunted(n),
-                priority=n.tip in (cfg.get('priority') or ())))
+                allowed=hunted(n), commando=cmd, hidden=bool(getattr(n, 'hidden', False)),
+                priority=n.tip in (cfg.get('priority') or ()) or cmd))
         if cfg.get('pvp') is not None:                        # a PvP quest: the enemy-company pilots are the targets (act/players.py)
             npcs += self.pvp_targets(now, cfg['pvp'])
         if cfg.get('clear_path'):                             # on the way: hostile bots and players too
@@ -144,10 +145,25 @@ class Base:
 
     def hunted(self, cfg):
         """-> whether an alien is a target of the hunt (cfg: Pilot.hunt_cfg): the mode hunts, the map's list (empty: all; in a galaxy
-        gate every wave alien), never one an active quest forbids."""
+        gate every wave alien), never one an active quest forbids. The commando hunt (Infiltration) adds the round's aliens and, while
+        the team is alive, leaves the ordinary aliens alone (Pilot.hunt_cfg: commando / commando_only)."""
         gate, aliens, forbid = bool(self.w.gate) or bool(getattr(self.w, 'low', None)), cfg['aliens'], cfg.get('forbid') or ()     # LoW too
         hunting = cfg.get('hunting', True) and cfg.get('pvp') is None            # a PvP quest hunts pilots, not aliens
-        return lambda n: hunting and (not aliens or n.tip in aliens or gate) and n.tip not in forbid
+        owner, only = cfg.get('commando'), cfg.get('commando_only')
+
+        def target(n):
+            if owner is not None and getattr(n, 'infiltration', None) is owner:
+                return True                                      # the commando team (hidden or not)
+            if owner is not None and only:
+                return False                                     # commando hunt: the team first, ordinary aliens only if they attack
+            return hunting and (not aliens or n.tip in aliens or gate) and n.tip not in forbid
+        return target
+
+    @staticmethod
+    def is_commando(n, cfg):
+        """An alien of the running Infiltration round (hidden commandos included)."""
+        owner = cfg.get('commando')
+        return owner is not None and n.alive and getattr(n, 'infiltration', None) is owner
 
     @staticmethod
     def visible_alien(n):
@@ -372,10 +388,14 @@ class Base:
         return w.repairing
 
     def map_aliens(self):
-        """The aliens on the map, by type (the panel's hunt list)."""
+        """The aliens on the map, by type (the panel's hunt list). The Infiltration commandos are listed even while hidden (they are on
+        the live map too): the panel can then show their type and the hunt switches."""
+        inf = getattr(getattr(self.session, 'extra', None), 'infiltration', None)
+        r = getattr(inf, 'round', None) if inf is not None else None
+        on_round_map = bool(inf is not None and r and r.get('map') and int(r['map']) == int(self.w.map_id))
         out = {}
         for n in list(self.w.npcs.values()):
-            if not self.visible_alien(n):
+            if not (self.visible_alien(n) or (on_round_map and n.alive and getattr(n, 'infiltration', None) is inf)):
                 continue
             e = out.setdefault(n.tip, dict(tip=n.tip, name=n.d.get('name', n.tip), count=0, aggressive=bool(self.w.aggressive(n))))
             e['count'] += 1

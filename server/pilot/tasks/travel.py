@@ -13,10 +13,14 @@ def hunt_maps(pilot, now):
 
 def goal(pilot, s, now):
     """Fly to the hunting map when the ship is elsewhere -> a label, or None when it is there (or there is no list / no route)."""
+    from . import modes as MODES
     maps = hunt_maps(pilot, now)
     if not maps:
         return None
-    if pilot.hunt_map not in maps:
+    priority = MODES.priority_map(pilot, now)
+    if priority and priority in maps:
+        pilot.hunt_map = priority                       # commando hunt: this map first, whatever the distance
+    elif pilot.hunt_map not in maps:
         pilot.hunt_map = s['map'] if s['map'] in maps else pilot.act.nearest_of(maps)
     if pilot.hunt_map is None or pilot.hunt_map == s['map']:
         return None
@@ -34,7 +38,7 @@ def goal(pilot, s, now):
 def idle(pilot, s, now):
     """Nothing to do on this map: after the mode's leave_empty_sec, the next map of the list -> whether the bot moved on."""
     from . import modes as MODES
-    wait = MODES.leave_empty_sec(pilot)
+    wait = MODES.leave_empty_sec(pilot, now)
     maps = hunt_maps(pilot, now)
     if not wait or len(maps) < 2 or s['map'] not in maps:
         pilot.empty_since = None

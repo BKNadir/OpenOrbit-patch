@@ -137,6 +137,7 @@ BLOCKS = {
     'travel': {                                    # Hunt mode: the maps to hunt on
         'maps': ('ints', [], 20),                  # map ids, in order; empty: stay on the map where the bot started
         'leave_empty_sec': ('int', 90, 0, 3600),   # nothing to hunt for this long: on to the next map of the list (0: never)
+        'commando': ('bool', False),               # commando hunt: while an Infiltration round runs, fly to its map and destroy the team
     },
     'recover': {                                   # after the ship is destroyed
         'revive': ('bool', True),                  # repair at the base (free) and fly back to the hunting map
