@@ -427,6 +427,7 @@ class Session:
         self.ticket.objective = lambda: self.season.event('objective')     # Season Pass 700023-700025 (15 Battle Pass quests in the event)
         self.shop.quest = self.quest_event                        # collection quests: ore produced in the refinery
         self.bank_sent = None         # the Uridium Bank accumulation the client last saw
+        self.bank_max = None          # and its maximum (the panel's Uridium Bank maximum: a new one is sent when it changes)
         self.cal_sent, self.cal_next = None, 0.0                            # calendar: the active events last reported
         self.win_sent = {}                                                  # the last reported visibility of the event windows
         ACV.set_events(achievement_groups())
@@ -838,7 +839,7 @@ class Session:
                 continue
             if n == 'UridiumBankInfoCommand':
                 out.append(BANK.info_cmd(self.profile))
-                self.bank_sent = BANK.value(self.profile)
+                self.bank_sent, self.bank_max = BANK.value(self.profile), BANK.maximum()
                 continue
             if n in ('QuestInitializationCommand', 'QuestListCommand'):
                 if not done:
@@ -895,8 +896,9 @@ class Session:
         self.skylab.tick(now)
         if now >= self.bank_next:
             self.bank_next = now + 5.0
-            if self.bank_sent is not None and BANK.value(self.profile) != self.bank_sent:
-                self.bank_sent = BANK.value(self.profile)
+            value, top = BANK.value(self.profile), BANK.maximum()
+            if self.bank_sent is not None and (value != self.bank_sent or top != self.bank_max):
+                self.bank_sent, self.bank_max = value, top
                 self.send([BANK.info_cmd(self.profile)], quiet=True)
 
     def quest_reward(self, loot, n):
@@ -1304,7 +1306,7 @@ class Session:
         elif name == 'UridiumBankClaimRequest':
             before = self.profile.d['pilot'].get('uridium', 0)
             self.send(BANK.claim(self.profile, self.shop.money_msgs, log), 'Uridium Bank')
-            self.bank_sent = BANK.value(self.profile)
+            self.bank_sent, self.bank_max = BANK.value(self.profile), BANK.maximum()
             if self.profile.d['pilot'].get('uridium', 0) > before:
                 self.pass_event('recharge')                # single player: the Unity reward's "top up" quest (a payment in the real game)
         elif self.shop.handles(name, f):

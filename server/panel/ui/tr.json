@@ -2869,6 +2869,8 @@
 "Uploading account": "Hesap gönderiliyor",
 "Uridium": "Uridyum",
 "Uridium bank": "Uridyum bankası",
+"Uridium Bank maximum": "Uridium Bankası maksimumu",
+"How much uridium the Uridium Bank accumulates before it stops (game value 34,500). Any value up to 2,147,483,647 can be typed in the box; the bank window shows it as its maximum.": "Uridium Bankası durmadan önce ne kadar uridyum biriktirir (oyun değeri 34.500). Kutuya 2.147.483.647'ye kadar herhangi bir değer yazılabilir; banka penceresi bunu maksimum olarak gösterir.",
 "Uridium budget": "Uridyum bütçesi",
 "Uridium cost of repairing at the portal and on the spot.": "Portalda ve bulunduğun yerde tamirin uridyum bedeli.",
 "Uridium earned from aliens, boxes, missions, gates and events.": "Uzaylı, kutu, görev, kapı ve etkinliklerden kazanılan uridyum.",

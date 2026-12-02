@@ -2869,6 +2869,8 @@
 "Uploading account": "Загрузка аккаунта",
 "Uridium": "Уридий",
 "Uridium bank": "Банк уридия",
+"Uridium Bank maximum": "Максимум банка Uridium",
+"How much uridium the Uridium Bank accumulates before it stops (game value 34,500). Any value up to 2,147,483,647 can be typed in the box; the bank window shows it as its maximum.": "Сколько уридия накапливает банк Uridium до остановки (значение игры 34 500). В поле можно ввести любое значение до 2 147 483 647; окно банка показывает его как максимум.",
 "Uridium budget": "Бюджет уридия",
 "Uridium cost of repairing at the portal and on the spot.": "Стоимость ремонта в уридии у портала и на месте.",
 "Uridium earned from aliens, boxes, missions, gates and events.": "Уридий за пришельцев, ящики, миссии, врата и события.",

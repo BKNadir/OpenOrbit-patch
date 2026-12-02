@@ -2869,6 +2869,8 @@
 "Uploading account": "Enviando a conta",
 "Uridium": "Uridium",
 "Uridium bank": "Banco de uridium",
+"Uridium Bank maximum": "Máximo do Banco de Uridium",
+"How much uridium the Uridium Bank accumulates before it stops (game value 34,500). Any value up to 2,147,483,647 can be typed in the box; the bank window shows it as its maximum.": "Quanto uridium o Banco de Uridium acumula antes de parar (valor do jogo 34.500). Pode escrever-se qualquer valor até 2.147.483.647 na caixa; a janela do banco mostra-o como máximo.",
 "Uridium budget": "Orçamento de uridium",
 "Uridium cost of repairing at the portal and on the spot.": "Custo em uridium de reparar no portal e no local.",
 "Uridium earned from aliens, boxes, missions, gates and events.": "Uridium ganho de alienígenas, caixas, missões, portais e eventos.",
