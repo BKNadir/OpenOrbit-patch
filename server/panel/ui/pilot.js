@@ -70,7 +70,7 @@ const PIL_MODE = {
   fight: N('Fighting'), box: N('Collecting a box'), roam: N('Patrolling'), gate: N('Going to the next wave'), flee: N('Going to a safe zone'),
   repair: N('Repairing'), idle: N('Waiting'), travel: N('Flying to the hunting map'), home: N('Going to the base before stopping'), sell: N('Going to sell the cargo'),
   ore: N('Harvesting ore'), hide: N('Hiding from an enemy pilot'), quest: N('Going to a quest giver'), gate_trip: N('Going to the galaxy gate'),
-  quest_point: N("Flying to the quest's point"), quest_trade: N('Going to the 5-2 trader'),
+  quest_point: N("Flying to the quest's point"), quest_trade: N('Going to the 5-2 trader'), quest_summon: N('Provoking the Cubikon'),
 };
 const PIL_REASON = {
   dead: N('Your ship is destroyed.'), jumping: N('Jumping through a portal.'), manual: N('You moved the ship: resuming in {0} s.'),
@@ -81,7 +81,7 @@ const PIL_STOP = {
   players: N('Enemy pilot nearby.'), gate_done: N('Galaxy gate completed.'), gate_not_built: N('The galaxy gate is not built.'),
   gate_lives: N('No life left for the galaxy gate.'), gate_lives_low: N("The gate's lives fell to the limit set: the gate is kept for later."), gate_no_route: N('No route to the galaxy gate.'), gate_none: N('No galaxy gate chosen.'),
   no_quest: N('No quest to play.'), quest_done: N('The chosen quest is done.'), quest_gone: N('The chosen quest is no longer accepted.'),
-  no_repair: N('Low HP and no repair robot.'),
+  no_repair: N('Low HP and no repair robot.'), no_rocket: N('No rocket in stock.'), rocket_forbidden: N('Rockets are forbidden by a quest.'),
 };
 // the journal's lines: the server sends the English template and its values (server/pilot, Pilot.note); each one is listed here so the
 // panel's languages carry it (test_pilot checks that every server template is here)

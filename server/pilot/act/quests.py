@@ -4,7 +4,8 @@ quest.maps_for, kept when the ship can reach them (bot/catalog.route).
 
 What the bot plays (a condition -> a goal kind; anything else, or a condition with a state sub-condition such as "cloaked" or "in the
 radiation zone", cannot be played):
-  kill    destroy / damage these aliens (KILL_NPC, KILL_NPCS, DAMAGE_NPCS), on their maps
+  kill    destroy / damage these aliens (KILL_NPC, KILL_NPCS, DAMAGE_NPCS), on their maps; an alien that only another brings
+          out when it is hit (Protegits from a Cubikon: alien_abilities.json summon_on_hit) is hunted where that summoner spawns
   grind   any alien counts (a kill / damage condition with no alien, take damage, fire laser ammo, collect cargo boxes, reach a level)
   visit   enter a map                      point   reach a coordinate on a map (VISIT_MAP with COORDINATES; the per-second 'pos' event)
   travel  fly a distance (on a map)        stay    spend a time (on a map; the per-second 'pos' event)
@@ -16,6 +17,7 @@ at, forbidden ammo is not fired, a quest that fails on death flees earlier (Pilo
 import math
 import time
 
+import alien as ALN
 import galaxy_gates as GG
 import map_links as H
 import quest as QU
@@ -72,6 +74,23 @@ def _low_tips():
 LOW_TIPS = _low_tips()
 
 
+def _summoners():
+    """Summoned type -> the types that summon it when hit (alien_abilities.json summon_on_hit, keyed by the client's npcId)."""
+    by_id = {}
+    for tip, t in K.NPC['types'].items():
+        by_id.setdefault(str(t.get('npc_id', '')), []).append(tip)
+    out = {}
+    for npc_id, ab in ALN.ABILITIES.items():
+        st = (ab.get('summon_on_hit') or {}).get('type')
+        if st:
+            for tip in by_id.get(str(npc_id), ()):
+                out.setdefault(str(st), set()).add(tip)
+    return out
+
+
+SUMMONERS = _summoners()                       # Protegit ('81') -> {'80', ...} (the Cubikons)
+
+
 def ore_maps(t):
     """The maps where ore t spawns (items.json ores.maps: by name, else by map class)."""
     om = W.ITEMS['ores']['maps']
@@ -124,6 +143,24 @@ class Quests:
         """"own X-3" / "@4-5" / "any X-BL" ... -> the map ids within reach (quest.maps_for, by the player's company)."""
         return [m for m in self.spec_maps_all(specs) if self.reach(m)]
 
+    def map_tips(self, m):
+        """The alien types that spawn permanently on map m (npc.json maps)."""
+        return {v['tip'] for v, _ in K.map_npcs(m)}
+
+    def summoners(self, types):
+        """The types that summon all of `types` when hit (alien_abilities.json: a Cubikon brings Protegits out), or []."""
+        found = None
+        for tip in types:
+            s = SUMMONERS.get(tip) or set()
+            found = set(s) if found is None else found & s
+        return sorted(found or ())
+
+    def summon_maps(self, summoners):
+        """The maps within reach where one of `summoners` spawns: the player's own company's when there are any, else all of them."""
+        reach = [m for m in NPC_MAPS if self.reach(m) and self.map_tips(m) & set(summoners)]
+        own = [m for m in reach if H.company(m) == self.company()]
+        return own or reach
+
     def can_cloak(self):
         """A cloak CPU with uses left is fitted (CombatItems.cloak), or the ship is cloaked already."""
         import combat_items as CIT
@@ -168,9 +205,10 @@ class Quests:
             return None                                     # in the radiation zone / cloaked (a cloak CPU) while flying: played
         specs = [spec for s in subs if s['type'] == ON_MAP for spec in s['matches']]
         on = self.spec_maps(specs)
-        out = dict(kind=None, aliens=None, maps=on or None, point=None, ore=None, box=None, harvest=None, refine=None, gate=None, pvp=None,
-                   need=c['targetValue'] - value, sell=False, upgrade=None, action=None, radiation=misc == [[RADIATION]],
+        out = dict(kind=None, aliens=None, maps=on or None, summon=None, point=None, ore=None, box=None, harvest=None, refine=None, gate=None,
+                   pvp=None, need=c['targetValue'] - value, sell=False, upgrade=None, action=None, radiation=misc == [[RADIATION]],
                    hidden=misc == [[HIDDEN]], room=False)      # room: it needs cargo room (ore harvested, ore in cargo boxes)
+                                                               # summon: the types whose hit brings the aliens out (Protegits: the Cubikons)
         t, m = c['type'], [str(x) for x in c.get('matches', [])]
         if specs and not on:                                # a gate's maps (@Epsilon Gate): its waves, else out of reach
             gates = [GATE_MAPS[x] for x in self.spec_maps_all(specs) if x in GATE_MAPS]
@@ -234,12 +272,20 @@ class Quests:
                 return self.gate_goal([k for i in ids for k in GATE_NPCS.get(i, [])], out)
             if not types:
                 return None                                 # forbidden aliens
+            permanent = {x for x in NPC_MAPS if self.map_tips(x) & set(types)}
             if maps is None:
-                maps = [x for x in NPC_MAPS if any(v['tip'] in types for v, _ in K.map_npcs(x)) and self.reach(x)]
+                maps = sorted(x for x in permanent if self.reach(x))
+            summon = []
+            if not permanent & set(maps or ()):             # no permanent spawn here: another brings them out when hit
+                summon = self.summoners(types)              # a Cubikon's Protegits (alien_abilities.json summon_on_hit)
+                if summon:
+                    maps = maps or self.summon_maps(summon)
+                    maps = [x for x in maps if self.map_tips(x) & set(summon)]
             if not maps and set(types) & LOW_TIPS and self.reach(LOW_MAP):
                 maps = [LOW_MAP]                            # LoW's own aliens: a LoW run (everything there is fought)
             if maps:
-                return dict(out, kind='kill', aliens=types, maps=maps)
+                here = set().union(*(self.map_tips(x) for x in maps))
+                return dict(out, kind='kill', aliens=types, maps=maps, summon=[t for t in summon if t in here])
             return self.gate_goal([k for i in ids for k in GATE_NPCS.get(i, [])], out, types)    # only in galaxy gates' waves
         if t == VISIT_MAP:
             maps = self.spec_maps(c.get('matches', []))
@@ -374,7 +420,9 @@ class Quests:
         else:
             def reach(x):
                 return len({o['qid'] for o in goals if o is x or self.serves(x, o)})
-            g = dict(max(goals, key=lambda x: (reach(x), -goals.index(x))))
+            # a goal whose aliens another brings out (Protegits from a Cubikon) goes before killing the summoner itself: those kills
+            # only count once it has summoned, and a ship strong enough to destroy it quickly would never see a Protegit
+            g = dict(max(goals, key=lambda x: (reach(x), bool(x.get('summon')), -goals.index(x))))
         if g['kind'] in ('kill', 'grind') and g['maps'] and len(g['maps']) > 1:
             count = {m: sum(1 for o in goals if self.serves(g, o) and (not o['maps'] or m in o['maps'])) for m in g['maps']}
             g['maps'] = sorted(g['maps'], key=lambda m: -count[m])

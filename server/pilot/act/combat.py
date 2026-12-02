@@ -33,6 +33,24 @@ class Combat:
             return 0
         return CIT.rocket_range(r)
 
+    def rocket_range_now(self):
+        """The selected rocket's range even while it reloads (to fly into range of a summoning target), 0 when there is no rocket
+        that could fire at all (none selected, none in stock)."""
+        r = self.rocket()
+        if not r or self.w.hero_dead or self.w.jumping:
+            return 0
+        if self.p.ammo(r) <= 0 and (CIT.special(r) or not self.w.other_ammo('rocket', r, 1)):
+            return 0
+        return CIT.rocket_range(r)
+
+    def provoke_rocket(self):
+        """An ordinary rocket in hand to make a summoning alien bring its helpers out (the selected one when it is ordinary and in
+        stock, else the strongest ordinary rocket in hand), or None."""
+        r = self.rocket()
+        if r and not CIT.special(r) and self.p.ammo(r) > 0:
+            return r
+        return self.w.other_ammo('rocket', '', 1)
+
     def fire_rocket(self, uid, dist, now):
         """The selected rocket at the target once it is ready and in rocket range (World.rocket checks the rest) -> whether it went."""
         reach = self.rocket_reach(now)

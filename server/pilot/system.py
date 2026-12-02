@@ -109,6 +109,7 @@ class Pilot:
         self.quest_track = None                                           # ((quest, condition, left to do, map), since when): no progress
         self.act_at, self.asset_out = 0.0, False                          # a one-off action's last try; out of a station object's reach
         self.quest_at = self.quest_block = 0.0
+        self.summon_at = {}                                              # summoner id -> when the provoking rocket was fired (tasks/quests.summon)
 
     # ------------------------------------------------------------ extra-events hooks
     def attach(self, world):
@@ -119,6 +120,7 @@ class Pilot:
         self.track = self.box_track = None
         self.ignored.clear()                        # alien ids / box hashes restart with every World
         self.box_ignored.clear()
+        self.summon_at.clear()                      # the alien ids of the last map mean nothing here
         self.empty_since = None                     # a new map: its own empty-map timer
         if not getattr(world, '_pilot_hooked', False):
             world._pilot_hooked = True
@@ -331,7 +333,10 @@ class Pilot:
                    ignore={k for k, t in self.ignored.items() if t > now}, ignore_boxes={k for k, t in self.box_ignored.items() if t > now})
         g, r = self.quest_goal, self.quest_rules
         if MODES.current(self) == 'quest' and g and r is not None:
-            out.update(forbid=r['forbid'], aliens=QUESTS.aliens(self, int(m)) if out['hunting'] else [])
+            forbid = set(r['forbid'])
+            if g.get('summon'):
+                forbid.update(g['summon'])              # the summoner is left alone (not lasered, not kited): a rocket brings its
+            out.update(forbid=forbid, aliens=QUESTS.aliens(self, int(m)) if out['hunting'] else [])    # helpers out (tasks/quests.summon)
             if r['no_laser']:
                 out.update(defend=False, clear_path=False)
             if r['no_laser'] or g.get('hidden'):

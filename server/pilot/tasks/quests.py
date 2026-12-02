@@ -4,7 +4,11 @@ aliens hunts (kill: the quest's aliens and nothing else; grind: the Hunt list of
 when no active quest can be played and a slot is free, the bot flies to a quest giver and takes the lowest-level quest it can play (then the
 next ones up). When no quest can be played nor taken, the mode ends (Pilot.mode_end: its 'then', stop or another mode).
 A chosen quest (quests.qid; 0: automatic) is the only one played, no other is taken; when it is done (or no longer accepted, or cannot be
-played) the mode ends the same way."""
+played) the mode ends the same way.
+A kill goal whose aliens are only summoned by another (Protegits from a Cubikon) goes where that summoner spawns, fires a rocket at it to
+make a swarm come out, and lets the hunt destroy it; with nothing left of the swarm it fires again, on until the conditions are done."""
+from bot import catalog as K
+from .. import brain as B
 from ..act import quests as QA
 from . import economy as ECON
 
@@ -98,6 +102,10 @@ def goal(pilot, s, now):
         label = sell(pilot, s, g, now)
         if label:
             return label
+    if g is not None and g.get('summon'):
+        label = summon(pilot, s, g, now)
+        if label:
+            return label
     hand_in = bool(g) and g['kind'] == 'giver'
     if g is None and (not c['accept'] or c['qid'] or act.quest_slots() <= 0):      # a chosen quest: no other is taken
         pilot.mode_end('no_quest')                  # nothing to play and nothing to take
@@ -144,6 +152,75 @@ def set_aside(pilot, g, now, reason):
     """skip() with the reason in the journal (a stop reason key: the panel translates it)."""
     pilot.note('Quest step set aside: {0}', reason)
     skip(pilot, g, now)
+
+
+SUMMON_IN = 0.95              # how close to the rocket's range the ship goes to provoke a summoner
+SUMMON_WAIT = 8.0             # one rocket per summoner: the swarm comes out after the hit (first_cooldown_sec 5.4 + the rocket's
+                              # flight 0.8); no second rocket meanwhile, it could destroy the summoner before it summons at all
+SUMMON_HOLD = 1200            # provoked and waiting: stay this close (the swarm leashes to the summoner, guard.leash 1600)
+NO_ROCKET_SEC = 60.0          # no rocket in stock: the step is looked at again this soon (a resupply may bring some)
+
+
+def summon_spots(map_id, tips):
+    """Where the summoning aliens of map map_id respawn (npc.json fixed_spots) -> [(x, y)]."""
+    d = (K.NPC['maps'].get(str(map_id)) or {}).get('fixed_spots') or {}
+    return [tuple(p) for t in tips for p in (d.get(t) or ())]
+
+
+def summon(pilot, s, g, now):
+    """A kill goal whose aliens are only brought out by another alien when it is hit (Protegits from a Cubikon): with none of them on
+    the map, go to the summoner, fire ONE rocket at it and leave it alone until its swarm is out (the hunt destroys the swarm, then the
+    next rocket brings another) -- the loop runs until the quests' conditions are done. The summoner itself is forbidden to the hunt
+    (Pilot.hunt_cfg): lasering it, above all with the slow RSB-75 / RCB-140 ammo, destroys it before the swarm comes out.
+    -> 'quest_summon' while provoking (or waiting where the summoner respawns), None when the ship is off the map or the summons are out
+    (the hunt's turn)."""
+    if s['map'] not in (g['maps'] or ()):
+        return None                                 # the mode's travel takes the ship there
+    act, hero = pilot.act, s['hero']
+    ignore = {i for i, t in pilot.ignored.items() if t > now}
+    if any(n['tip'] in g['aliens'] and n['id'] not in ignore for n in s['npcs']):
+        return None                                 # the summons are out: the hunt kills them first
+    src = set(g['summon'] or ())
+    cub = B.nearest([n for n in s['npcs'] if n['tip'] in src], *hero)
+    if cub is None:                                 # it is down and respawns: wait at its spawn point, not across the map
+        spot = B.nearest([dict(x=x, y=y) for x, y in summon_spots(s['map'], src)], *hero)
+        if spot is None:
+            return None
+        act.move_to(spot['x'], spot['y'], now)
+        return 'quest_summon'
+    hx, hy = hero
+    d = B.dist(hx, hy, cub['x'], cub['y'])
+    fired = pilot.summon_at
+    alive = {n['id'] for n in s['npcs']}
+    for nid in [nid for nid in fired if nid not in alive]:
+        del fired[nid]                              # destroyed (or gone): forget it
+    if now - fired.get(cub['id'], -1e9) < SUMMON_WAIT:
+        # One rocket went; the swarm comes out a few seconds later. Leave the summoner alone meanwhile (no second rocket, no laser):
+        # with a strong ship the extra damage kills it before its summon, and the goal never moves on.
+        if d > SUMMON_HOLD:
+            act.move_to(cub['x'] + (hx - cub['x']) * SUMMON_HOLD / d, cub['y'] + (hy - cub['y']) * SUMMON_HOLD / d, now)
+        return 'quest_summon'
+    if (pilot.quest_rules or {}).get('no_rocket'):
+        set_aside(pilot, g, now, 'rocket_forbidden')       # another active quest fails on rocket ammo
+        return None
+    r = act.provoke_rocket()                           # an ordinary rocket: a special one needs not hit the alien at all
+    if not r:
+        pilot.note('Quest step set aside: {0}', 'no_rocket')
+        skip(pilot, g, now, NO_ROCKET_SEC)
+        return None
+    if r != act.rocket():
+        act.set_rocket(r)
+    reach = act.rocket_range_now()
+    if not reach:
+        pilot.note('Quest step set aside: {0}', 'no_rocket')
+        skip(pilot, g, now, NO_ROCKET_SEC)
+        return None
+    if d > reach * SUMMON_IN:                       # in, only as far as the rocket reaches
+        f = reach * SUMMON_IN / d
+        act.move_to(cub['x'] + (hx - cub['x']) * f, cub['y'] + (hy - cub['y']) * f, now)
+    if act.fire_rocket(cub['id'], d, now):
+        fired[cub['id']] = now                     # one rocket: the next one only if the swarm did not come out
+    return 'quest_summon'
 
 
 def gate(pilot, s, g, now):
