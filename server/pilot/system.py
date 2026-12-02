@@ -425,10 +425,10 @@ class Pilot:
 
     def fight_or_collect(self, s, cfg, now):
         """The mode's errand (going home, the gate trip, selling, quest giver, another map) takes the ship before any new target or box.
-        On the way (clear_path off, the default) the ship keeps going and leaves the aliens behind at the portal; with clear_path every
-        alien met on the way (passive ones too) is destroyed, the attackers first, and the hostile pilots (another company, or a clan at
-        war) met on the way are attacked too. Off an errand, the aliens attacking the ship are fought back (defend), then come the mode's
-        targets and boxes."""
+        With clear_path off (the default) the ship keeps going and leaves the aliens behind at the portal. With it on, in every mode,
+        every alien met (passive ones too) is destroyed before going on with the mode's errand or hunting, the attackers first, and the
+        hostile pilots (another company, or a clan at war) met are attacked too. Off an errand, the aliens attacking the ship are fought
+        back (defend), then come the mode's targets and boxes."""
         act = self.act
         if self.target is not None and not act.target_alive(self.target):
             self.target = None
@@ -452,10 +452,10 @@ class Pilot:
                 return
             kind, it = hunt()
         else:
-            on_way = bool(self.errand)              # the last step's errand: on the way, the aggressive aliens first
-            kind, it = B.decide(s, cfg, self.target, hunt=False, boxes=False, defend=cfg['defend'] or on_way)
-            if kind != 'fight' and on_way:
-                a = B.pick_aggressive(s, cfg)
+            # clear_path: clean in every mode, with or without an errand (the mode's errand or hunt runs once nothing is left around)
+            kind, it = B.decide(s, cfg, self.target, hunt=False, boxes=False, defend=True)
+            if kind != 'fight':
+                a = B.pick_clear_target(s, cfg)
                 if a is not None:
                     kind, it = 'fight', a
             if kind != 'fight':

@@ -227,7 +227,7 @@ def defend_shot(s, cfg, main, shot_id, defend=True):
     return keep or nearest(near, hx, hy) or main
 
 
-def pick_aggressive(s, cfg):
+def pick_clear_target(s, cfg):
     """On the way somewhere (clear_path): the nearest alien (passive ones too) close enough (its notice distance or the laser range,
     whichever is farther, plus the margin), or the nearest hostile pilot (another company, or a clan at war: snapshot entries with tip
     'pvp' from act/players.clear_targets) within sight plus the margin, whatever the hunt list says; None if there is none."""

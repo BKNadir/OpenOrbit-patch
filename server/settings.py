@@ -64,7 +64,8 @@ SCHEMA = [
     _c('player_hit_chance', 'Your hit chance', 'ship', "Hit chance of your lasers, rockets and P.E.T. (game value 80%, at most 100%). x1.25: every shot "
                                                        "hits.", lo=0.1, hi=2.0, limit=100.0),
     _c('weapon_range', 'Range of your weapons', 'ship', "Range of your lasers, rockets, particle cannon, Singularity Drive and Hellstorm (game values: lasers 600, most "
-                                                       "rockets 450-525 units). x1.5: everything 50% farther. The P.E.T.'s laser uses it too.", lo=0.1, hi=3.0, limit=20.0),
+                                                       "rockets 450-525 units), and the clear-path range. x1.5: 50% farther; x100: every ship on the largest maps. "
+                                                       "The P.E.T.'s laser uses it too.", lo=1.0, hi=100.0, step=1.0, limit=100.0),
     _c('rocket_cooldown', 'Rocket cooldown', 'ship', 'Cooldown and reload time of rockets and the rocket launcher. Lower value: more frequent shots.', lo=0.05, hi=5.0, limit=100.0),
     _b('immune_until', 'Invulnerable ship', 'ship', 'Alien shots are shown, but your ship loses no hit points or shield.'),
     _b('infinite_ammo', 'Infinite ammo', 'ship', 'Laser ammo, rockets, launcher ammo and mines are not used up (you need at least one).'),
@@ -235,7 +236,8 @@ SCHEMA = [
     _b('infinite_pet_range', 'Infinite P.E.T. locator range', 'economy', "The P.E.T.'s enemy and resource locator gears point to the nearest target on the map with no range "
                                                                          "limit."),
     _c('pet_range', 'P.E.T. range', 'economy', 'Ranges of the P.E.T.: auto-loot and auto-resource collection, locators, markers, mines, Heat Release, Sacrificial '
-                                              'Flame, and how far it engages in combat. x1.5: 50% farther. Its laser follows the weapon range.', lo=0.1, hi=3.0, limit=20.0),
+                                              'Flame, and how far it engages in combat. x1.5: 50% farther; x100: the whole map. Its laser follows the weapon '
+                                              'range.', lo=1.0, hi=100.0, step=1.0, limit=100.0),
     _b('assembly_free', 'Free Assembly', 'economy', 'No materials are spent in the Assembly and Upgrade/Disassembly tabs; the client shows every '
                                                     'material as sufficient. Production and wait times and daily use limits stay the same.'),
     _b('legacy_upgrade', 'Old upgrade system', 'economy', "Item upgrades as in 2018, with uridium only: the Assembly's Upgrade tab no longer asks for ABR, "

@@ -103,7 +103,7 @@ TOP = {
     'kite_max': ('float', 0.95, 0.35, 0.99),
     'threat_margin': ('int', 150, 0, 2000),        # added to an alien's notice distance / firing range when keeping away from it
     'avoid_aggressive': ('bool', True),            # also keep away from aggressive aliens that are not attacking yet
-    'clear_path': ('bool', False),                 # on the way to another map (or the gate, the base ...): destroy the aliens met on the path (passive ones too) and the hostile pilots
+    'clear_path': ('bool', False),                 # clean in every mode: destroy the aliens met (passive ones too) and the hostile pilots before going on with the mode
     'defend': ('bool', True),                      # on the map the mode works on: fight back against the aliens attacking the ship
     'flee_hp': ('int', 25, 0, 95),                 # % HP: stop fighting and go to a safe zone
     'resume_hp': ('int', 90, 5, 100),              # % HP: resume after the repair
