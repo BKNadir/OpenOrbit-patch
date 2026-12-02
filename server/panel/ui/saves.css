@@ -409,3 +409,42 @@ body.se-busy .se-main { opacity: .75; transition: opacity .2s .15s; pointer-even
 .se-admin-row.lead { border-color: rgba(64, 223, 255, .45); }
 .se-admin-row.off { opacity: .5; }
 .se-admin { display: grid; gap: 10px; align-content: start; }
+
+/* Skylab tab: station modules (save_editor.op_skylab) */
+.se-sky-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
+.se-sky-module { padding: 12px; display: grid; gap: 10px; border-color: var(--line); }
+.se-sky-module.picked { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 0 14px rgba(64, 223, 255, .3); }
+.se-sky-module.off { opacity: .68; }
+.se-sky-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.se-sky-head > input[type=checkbox] { flex: none; accent-color: var(--accent); }
+.se-sky-head > .sprite { flex: none; }
+.se-sky-icon { display: grid; place-items: center; flex: none; width: 40px; height: 40px; color: var(--accent); border: 1px solid var(--line-2); border-radius: var(--radius-sm); background: var(--accent-soft); }
+.se-sky-head b { font: 600 14px var(--display); letter-spacing: .04em; }
+.se-sky-row { display: flex; align-items: center; gap: 10px; }
+.se-sky-row .se-range { flex: 1; min-width: 80px; }
+.se-sky-row .se-lv-value { min-width: 26px; text-align: right; }
+.se-sky-sel { position: sticky; bottom: 10px; z-index: 5; display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+  border-color: rgba(64, 223, 255, .45); background: rgba(6, 14, 28, .96); }
+.se-sky-sel > b { margin-right: 6px; }
+/* an item that has to be adapted before it can be equipped on the selected ship */
+.se-inv-item.incompat { border-style: dotted; }
+.se-selection-item.incompat { border-style: dotted; border-color: var(--amber, #e6b84b); }
+.se-compat { display: inline-flex; align-items: center; gap: 3px; padding: 1px 5px; border-radius: 3px; font-size: 10px; text-transform: uppercase;
+  letter-spacing: .05em; color: var(--amber, #e6b84b); border: 1px solid color-mix(in srgb, var(--amber, #e6b84b) 45%, transparent); }
+.se-compat svg { width: 11px; height: 11px; }
+
+/* undo/redo, global search, loadouts and drag-and-drop */
+.se-hangar-inv { padding: 14px; }
+.se-hangar-inv-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; max-height: 260px; overflow-y: auto; }
+.se-hangar-inv-grid .se-inv-item { min-height: 76px; }
+.se-hangar-inv.drop, .se-card.drop, .se-cell.drop, .se-inv-item.drop { border-color: var(--accent) !important; box-shadow: 0 0 0 1px var(--accent), 0 0 16px rgba(64, 223, 255, .35) !important; }
+.se-loadouts { display: grid; gap: 8px; }
+.se-loadout { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line-2); border-radius: var(--radius-sm); }
+.se-loadout:hover { border-color: var(--line-hi); }
+.se-search-results { display: grid; gap: 4px; max-height: 50vh; overflow-y: auto; margin-top: 10px; }
+.se-result { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; text-align: left; border: 1px solid transparent;
+  border-radius: var(--radius-sm); background: transparent; color: var(--text); cursor: pointer; }
+.se-result:hover, .se-result:focus-visible { border-color: var(--accent); background: var(--accent-soft); }
+.se-result > svg { width: 16px; height: 16px; color: var(--accent); flex: none; }
+.se-result .grow { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.se-sky-module.warn { border-color: color-mix(in srgb, var(--amber, #e6b84b) 55%, transparent); }

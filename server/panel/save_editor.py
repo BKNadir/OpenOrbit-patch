@@ -411,6 +411,137 @@ def op_convert_points(pr, m, o):
     pr.dirty = True
 
 
+SKYLAB_ORDER = ('BASE_MODULE', 'SOLAR_MODULE', 'STORAGE_MODULE', 'TRANSPORT_MODULE', 'XENO_MODULE', 'PROMETIUM_COLLECTOR', 'ENDURIUM_COLLECTOR',
+                'TERBIUM_COLLECTOR', 'PROMETID_REFINERY', 'DURANIUM_REFINERY', 'PROMERIUM_REFINERY', 'SEPROM_REFINERY')
+
+
+def _default_skylab():
+    import skylab as SK
+    return {'modules': {k: {'level': v[0], 'enabled': v[1], 'upgrade': None} for k, v in SK.S['start']['modules'].items()},
+            'storage': {k: float(v) for k, v in SK.S['start']['storage'].items()},
+            'robots': {}, 'backup': {}, 'transport': None, 'last': time.time()}
+
+
+def _skylab_energy(mods):
+    """(consumption of the running modules, solar energy) from the raw module maps; level 0 counts as not built."""
+    import skylab as SK
+    def working(m):
+        return bool(m.get('enabled')) and int(m.get('level') or 0) > 0 and not m.get('upgrade')
+    used = sum(SK.row(int((m or {}).get('level') or 0))['energy'] for k, m in (mods or {}).items()
+               if k != 'SOLAR_MODULE' and working(m or {}))
+    solar = SK.row(int(((mods or {}).get('SOLAR_MODULE') or {}).get('level') or 0))['solar']
+    return used, solar
+
+
+def skylab_info(pr):
+    """Skylab (station) tab: modules with their level, on/off state, production and energy; storage, robots and transport. A save without a
+    Skylab gets the game's starting state for the view (it is written only when something is edited)."""
+    import settings as SET
+    import skylab as SK
+    current = pr.d.get('skylab')
+    st = json.loads(json.dumps(current)) if current else _default_skylab()
+    mods = st.setdefault('modules', {})
+    for key in SK.MODULES:                             # the view shows every module; the save's state is not touched
+        mods.setdefault(key, {'level': 0, 'enabled': False, 'upgrade': None})
+    s, now = SK.Skylab(type('_P', (), {'d': {'skylab': st}})(), log=lambda *a: None), time.time()
+    own_settings = SET.read(os.path.join(os.path.dirname(os.path.abspath(pr.path)), 'settings.json'))
+    prod_k, store_k = float(own_settings.get('skylab_production', 1.0)), float(own_settings.get('skylab_storage', 1.0))
+    modules, base_lv, xeno_lv = [], int((mods.get('BASE_MODULE') or {}).get('level') or 0), int((mods.get('XENO_MODULE') or {}).get('level') or 0)
+    used, solar = _skylab_energy(mods)
+    for key in SKYLAB_ORDER:
+        m = mods.get(key) or {}
+        lv = int(m.get('level') or 0)
+        warnings = []
+        if key != 'BASE_MODULE' and lv > base_lv:
+            warnings.append('base')                     # the module is above the base module (the game refuses the upgrade)
+        if key == 'PROMERIUM_REFINERY' and lv > xeno_lv:
+            warnings.append('xeno')                     # the Promerium refinery may not pass the Xeno module
+        if used > solar and key not in SK.ALWAYS_ON and lv > 0 and m.get('enabled') and not m.get('upgrade'):
+            warnings.append('energy')                   # its consumption is not covered by the solar module
+        modules.append({'id': key, 'level': lv, 'maximum': SK.MODULES[key]['maximum'],
+                        'enabled': bool(m.get('enabled')), 'toggleable': key not in SK.ALWAYS_ON,
+                        'remaining': max(0, int(m['upgrade'] - now)) if m.get('upgrade') else None,
+                        'production': int(s.production(key) * prod_k), 'energy': s.energy(key) if s.working(key) else 0,
+                        'efficiency': s.bonus(key) if key in SK.COLLECTORS else 0, 'warnings': warnings})
+    tr = st.get('transport')
+    return {'modules': modules,
+            'ores': [[o, s.amount(o), min(SET.I32, int(s.capacity(o) * store_k)), SK.ORES[o][0]] for o in SK.ORE_ORDER],
+            'energy': {'used': used, 'solar': solar, 'over': used > solar},
+            'warnings': {'base': base_lv < max([int((m or {}).get('level') or 0) for k, m in mods.items() if k != 'BASE_MODULE'] or [0]),
+                         'xeno': xeno_lv < int((mods.get('PROMERIUM_REFINERY') or {}).get('level') or 0),
+                         'energy': used > solar},
+            'robots': {k: {'active': len(v or []), 'stored': len((st.get('backup') or {}).get(k) or [])}
+                       for k, v in (st.get('robots') or {}).items()},
+            'transport': ({'remaining': max(0, int(tr['end_time'] - now)), 'cargo': int(sum((tr.get('cargo') or {}).values()))}
+                          if tr else None)}
+
+
+def op_skylab(pr, m, o):
+    """Skylab (station) modules: level (0 to the module's maximum), on/off state, cancelling a running upgrade, and the storage amounts.
+    The editor writes the state directly (the game's costs and waiting times do not apply): each module is edited on its own or several
+    at once through the modules map."""
+    import skylab as SK
+    d = pr.d.get('skylab')
+    if not d:
+        pr.d['skylab'] = d = _default_skylab()
+    mods = d.setdefault('modules', {})
+    for key, x in (o.get('modules') or {}).items():
+        key = str(key)
+        if key not in SK.MODULES:
+            raise ValueError('Unknown module: %s', key)
+        cur = mods.setdefault(key, {'level': 0, 'enabled': False, 'upgrade': None})
+        if 'level' in x:
+            lv = _int(x['level'], 0, SK.MODULES[key]['maximum'])
+            if lv != int(cur.get('level') or 0):
+                cur['level'] = lv
+            cur['upgrade'] = None                          # changing the level drops a running upgrade
+            if lv == 0:
+                cur['enabled'] = False
+            elif not cur.get('enabled') and key not in SK.ALWAYS_ON and 'enabled' not in x:
+                cur['enabled'] = True                     # a (re)built module runs again, as in the game
+        if 'enabled' in x and key not in SK.ALWAYS_ON:
+            cur['enabled'] = bool(x['enabled'])
+        if x.get('cancel'):
+            cur['upgrade'] = None
+    for ore, n in (o.get('storage') or {}).items():
+        ore = str(ore)
+        if ore not in SK.ORES:
+            raise ValueError('Unknown ore: %s', ore)
+        d.setdefault('storage', {})[ore] = float(_int(n, 0, 10 ** 12))
+    if o.get('fix'):
+        # One-click repair of the three rules the game enforces: the base module covers every other module, the Xeno module covers the
+        # Promerium refinery, and the running modules' energy fits the solar module (raise the solar module first, then switch modules off).
+        mods = d.setdefault('modules', {})
+        blank = {'level': 0, 'enabled': False, 'upgrade': None}
+        need = max([int((m or {}).get('level') or 0) for k, m in mods.items() if k != 'BASE_MODULE'] or [0])
+        base = mods.setdefault('BASE_MODULE', dict(blank))
+        if need > int(base.get('level') or 0):
+            base.update(level=min(SK.MODULES['BASE_MODULE']['maximum'], need), upgrade=None,
+                        enabled=True)
+        prom = int((mods.get('PROMERIUM_REFINERY') or {}).get('level') or 0)
+        xeno = mods.setdefault('XENO_MODULE', dict(blank))
+        if prom > int(xeno.get('level') or 0):
+            xeno.update(level=min(SK.MODULES['XENO_MODULE']['maximum'], prom), upgrade=None,
+                        enabled=int(xeno.get('level') or 0) > 0 or prom > 0)
+        used, solar = _skylab_energy(mods)
+        if used > solar:
+            sol = mods.setdefault('SOLAR_MODULE', dict(blank))
+            if int(sol.get('level') or 0) < SK.MODULES['SOLAR_MODULE']['maximum']:
+                sol.update(level=SK.MODULES['SOLAR_MODULE']['maximum'], upgrade=None, enabled=True)
+                used, solar = _skylab_energy(mods)
+        if used > solar:
+            for key in ('SEPROM_REFINERY', 'PROMERIUM_REFINERY', 'PROMETID_REFINERY', 'DURANIUM_REFINERY', 'XENO_MODULE',
+                        'TERBIUM_COLLECTOR', 'ENDURIUM_COLLECTOR', 'PROMETIUM_COLLECTOR'):
+                m = mods.get(key)
+                if m and m.get('enabled') and int(m.get('level') or 0) > 0:
+                    m['enabled'] = False
+                    used, solar = _skylab_energy(mods)
+                    if used <= solar:
+                        break
+        NOTES.append({'kind': 'skylab_fix', 'energy': used <= solar})
+    pr.dirty = True
+
+
 STAT_COUNTERS = ('death_by_enemy', 'death_by_radiation', 'death_other', 'quest', 'friendly', 'phoenix')
 
 
@@ -579,6 +710,8 @@ def appearance(pr, m, original=None):
         'all_ships': sorted(SHP.ITEMS['ships']),
         'stats': stats(p),
         'pilot_points': pilot_points(p, m),
+        'skylab': skylab_info(p),
+        'loadouts': loadouts_info(p),
     }
     if original:
         out['diff'] = diff(original, p.d)
@@ -661,6 +794,17 @@ def diff(a, b):
                       d.get('play_sec'), d.get('created'))
     if stat(a) != stat(b):
         fields.append(['stats', None, sum(1 for x, y in zip(stat(a), stat(b)) if x != y)])
+    modules = lambda d: {k: (int(v.get('level') or 0), bool(v.get('enabled')))
+                         for k, v in ((d.get('skylab') or {}).get('modules') or {}).items()}
+    if modules(a) != modules(b):
+        fields.append(['skylab', None, sum(1 for k in set(modules(a)) | set(modules(b)) if modules(a).get(k) != modules(b).get(k))])
+    import skylab as SK
+    store_a, store_b = (a.get('skylab') or {}).get('storage') or {}, (b.get('skylab') or {}).get('storage') or {}
+    counts += [[SHP.ORES.get(SK.CARGO.get(str(o)), 'resource_ore_' + str(o)), int(float(store_a.get(o, 0))), int(float(store_b.get(o, 0)))]
+               for o in sorted(set(store_a) | set(store_b)) if int(float(store_a.get(o, 0))) != int(float(store_b.get(o, 0)))]
+    lo_a, lo_b = a.get(LOADOUT_KEY) or [], b.get(LOADOUT_KEY) or []
+    if lo_a != lo_b:
+        fields.append(['loadout', len(lo_a), len(lo_b)])
     layout_a, layout_b = _layout(a), _layout(b)
     hardware = len({t[-1] for t in layout_a ^ layout_b})
     return {'fields': fields, 'added': added, 'leaving': leaving, 'counts': counts, 'boosters': boost, 'levels': level,
@@ -762,12 +906,47 @@ def op_give(pr, m, o):
                 break
 
 
+def _adapt(pr, m, i, sid):
+    """Make item i usable on the ship before it is equipped: an unstable module gets the ship added to its ships, a Quantum Fluid Core is
+    bound to it (taken off the other ships first, the game binds one to a single ship). -> 'module', 'qfc' or None."""
+    import ship_module as GM
+    import qfc as QF
+    i = str(int(i))
+    loot = pr.d['items'].get(i)
+    if not loot or str(sid) not in pr.d['ships']:
+        return None
+    bl = pr.d['ships'][str(sid)]['lootId']
+    if GM.unstable(loot):
+        rec = GM.state(pr, i)
+        ships = rec.get('ships') or []
+        if bl in ships:
+            return None
+        rec['ships'] = sorted(set(ships) | {bl})
+        return 'module'
+    if loot in QF.TYPES:
+        rec = pr.d.get('qfc', {}).get(i)
+        if rec and rec.get('ship') == bl:
+            return None
+        for p in _places(pr, int(i)):
+            if p['ship'] != str(sid):
+                op_move(pr, m, dict(p, direction='kick', item=i))
+        rec = pr.d.setdefault('qfc', {}).setdefault(i, {'level': 1, 'attributes': []})
+        rec['ship'] = bl
+        return 'qfc'
+    return None
+
+
 def op_move(pr, m, o):
     sid = str(o.get('ship'))
     if sid not in pr.d['ships']:
         raise ValueError('Ship not found.')
     equip, target = o.get('direction') == 'equip', o.get('target') if o.get('target') in ('ship', 'drone', 'pet') else 'ship'
-    f = {'items': [int(i) for i in (o.get('items') or [o.get('item')])], 'source': 'inventory' if equip else target,
+    items = [int(i) for i in (o.get('items') or [o.get('item')])]
+    if equip and o.get('adapt'):
+        adapted = [_adapt(pr, m, i, sid) for i in items]
+        if any(adapted):
+            NOTES.append({'kind': 'adapt', 'module': adapted.count('module'), 'qfc': adapted.count('qfc')})
+    f = {'items': items, 'source': 'inventory' if equip else target,
          'destination': target if equip else 'inventory', 'configId': int(o.get('config') or 1), 'hangarId': pr.ship(sid)['hangarId'],
          'droneId': int(o.get('drone') or 0), 'slotSet': 'default' if target == 'drone' else 'heat' if o.get('set') == 'heat' else ''}
     _result(m.handle('HangarShipMoveItemsRequest', f), 'HangarShipMoveItemsCommand')
@@ -1008,6 +1187,192 @@ def op_copy_config(pr, m, o):
     pr.dirty = True
 
 
+# ------------------------------------------------------------------ loadouts: named ship setups saved in the save (editor_loadouts)
+LOADOUT_KEY = 'editor_loadouts'
+
+
+def _item_snapshot(pr, i):
+    """A fitted item's state, enough to make an identical copy: lootId, upgrade and P.E.T. level, random-attribute records."""
+    i = str(int(i))
+    loot = pr.d['items'].get(i)
+    if not loot:
+        return None
+    out = {'id': int(i), 'loot': loot}
+    for k in ('upgrade_level', 'item_level'):
+        v = pr.d.get(k, {}).get(i)
+        if v:
+            out[k] = int(v)
+    for k in ('unstable', 'particle', 'qfc'):
+        rec = pr.d.get(k, {}).get(i)
+        if rec:
+            out[k] = json.loads(json.dumps(rec))
+    return out
+
+
+def _ship_snapshot(pr, sid):
+    """Both configs, drones (equipment, design and look) and the P.E.T. equipment of a ship -> the loadout's data."""
+    s = pr.ship(str(sid))
+    out = {'ship': s['lootId'], 'configs': {}, 'drones': {}, 'designs': {}, 'pet': {}}
+    for cid, cfg in (s.get('configs') or {}).items():
+        out['configs'][str(cid)] = {slot: [x for x in (_item_snapshot(pr, i) for i in ids) if x] for slot, ids in (cfg or {}).items()}
+    for cid, per in (s.get('drone_config') or {}).items():
+        out['drones'][str(cid)] = {str(uid): [x for x in (_item_snapshot(pr, i) for i in ids) if x] for uid, ids in (per or {}).items()}
+    for cid, per in (s.get('drone_design') or {}).items():
+        out['designs'][str(cid)] = {str(uid): {k: _item_snapshot(pr, i) for k, i in (kinds or {}).items() if i}
+                                    for uid, kinds in (per or {}).items()}
+    for cid, per in (s.get('pet_config') or {}).items():
+        out['pet'][str(cid)] = {slot: [x for x in (_item_snapshot(pr, i) for i in ids) if x] for slot, ids in (per or {}).items()}
+    return out
+
+
+def _item_from_snapshot(pr, sn, sid=None, adapt=True, reuse=True):
+    """The snapshot's item on the ship: the same item when it still exists and is not fitted on another ship (a setup restored on its own
+    ship does not make duplicates), otherwise an identical copy. On a ship, an unstable module gets the ship and a QFC is bound to it (or
+    the item is left out when adapt is off). -> the item id or None."""
+    loot = sn.get('loot')
+    if not loot:
+        return None
+    i = None
+    if reuse and sn.get('id') is not None:
+        cand = str(int(sn['id']))
+        if pr.d['items'].get(cand) == loot and (sid is None or all(p['ship'] == str(sid) for p in _places(pr, int(cand)))):
+            i = cand
+    new = i if i is not None else str(pr.new_item(loot))
+    for k in ('upgrade_level', 'item_level'):
+        d = pr.d.setdefault(k, {})
+        if sn.get(k):
+            d[new] = sn[k]                       # the setup's saved level, even on a reused item
+        else:
+            d.pop(new, None)
+    for k in ('unstable', 'particle', 'qfc'):
+        d = pr.d.setdefault(k, {})
+        if sn.get(k) is not None:
+            d[new] = json.loads(json.dumps(sn[k]))
+        else:
+            d.pop(new, None)
+    if sid is not None:
+        bl = pr.d['ships'][str(sid)]['lootId']
+        t = rng_kind(loot)
+        if t == 'module':
+            rec = pr.d.setdefault('unstable', {}).setdefault(new, {})
+            ships = rec.get('ships') or []
+            if bl not in ships:
+                if not adapt:
+                    if i is None:
+                        _forget(pr, new)
+                    return None
+                rec['ships'] = sorted(set(ships) | {bl})
+        elif t == 'qfc':
+            rec = pr.d.setdefault('qfc', {}).setdefault(new, {'level': 1, 'attributes': []})
+            if rec.get('ship') not in (None, bl) and not adapt:
+                if i is None:
+                    _forget(pr, new)
+                return None
+            rec['ship'] = bl
+    return int(new)
+
+
+def _apply_loadout(pr, m, snap, sid, adapt=True):
+    """Replace the ship's setup with copies of the loadout's items (what it has now goes back to the inventory) -> (copies made, skipped).
+    Slots the ship does not have (or fewer of them) keep only what fits; drone and P.E.T. entries follow the drones and P.E.T. that exist."""
+    import shop as SHP
+    b, made, skipped, before = pr.ship(str(sid)), 0, 0, len(pr.d['items'])
+
+    def copy(sn):
+        nonlocal made, skipped
+        if not sn:
+            return None
+        new = _item_from_snapshot(pr, sn, sid, adapt)
+        if new is None:
+            skipped += 1
+        else:
+            made += 1
+        return new
+
+    configs = {}
+    for cid, slots in (snap.get('configs') or {}).items():
+        cfg = {}
+        for slot, items in (slots or {}).items():
+            ids = [x for x in (copy(sn) for sn in items) if x]
+            if slot == 'extra':
+                cap = m.capacity('extra', sid, cid, extras=[pr.d['items'][str(i)] for i in ids if str(i) in pr.d['items']])
+            else:
+                cap = m.capacity(slot, sid, cid)
+            cfg[slot] = ids[:cap] if cap is not None else ids
+        configs[str(cid)] = cfg
+    side = {}
+    for cid, per in (snap.get('drones') or {}).items():
+        side.setdefault('drone_config', {})[str(cid)] = {
+            str(uid): [x for x in (copy(sn) for sn in items) if x] for uid, items in (per or {}).items()
+            if any(str(d['uid']) == str(uid) for d in pr.d['drones'])}
+    for cid, per in (snap.get('designs') or {}).items():
+        side.setdefault('drone_design', {})[str(cid)] = {
+            str(uid): {k: copy(sn) for k, sn in (kinds or {}).items()} for uid, kinds in (per or {}).items()
+            if any(str(d['uid']) == str(uid) for d in pr.d['drones'])}
+    if pr.d.get('pet'):
+        for cid, per in (snap.get('pet') or {}).items():
+            side.setdefault('pet_config', {})[str(cid)] = {slot: [x for x in (copy(sn) for sn in items) if x]
+                                                            for slot, items in (per or {}).items()}
+    with pr.lock:
+        b.setdefault('configs', {})
+        for cid, cfg in configs.items():
+            b['configs'][cid] = cfg
+        for key, per in side.items():
+            b.setdefault(key, {}).update(per)
+        pr.dirty = True
+    pr.sync_equipment()
+    m.apply_stats()
+    return made, skipped, len(pr.d['items']) - before
+
+
+def loadouts_info(pr):
+    """The named ship setups kept in the save (editor_loadouts)."""
+    return [{'id': x.get('id'), 'name': x.get('name'), 'ship': x.get('ship'), 'saved': x.get('saved')}
+            for x in (pr.d.get(LOADOUT_KEY) or []) if isinstance(x, dict)]
+
+
+def op_loadout(pr, m, o):
+    """Named ship setups: save the selected ship's current setup, apply a saved one (copies of its items; adapt: unstable modules get the
+    target ship, QFCs are bound to it), or delete one. They are kept in the profile, so they travel with the save and its backups."""
+    store = pr.d.get(LOADOUT_KEY)
+    if not isinstance(store, list):
+        store = pr.d[LOADOUT_KEY] = []
+    action = str(o.get('action') or '')
+    if action == 'save':
+        sid = str(o.get('ship') or pr.d['active_ship'])
+        if sid not in pr.d['ships']:
+            raise ValueError('Ship not found.')
+        name = str(o.get('name') or '').strip()[:40]
+        if not name:
+            raise ValueError('A name is needed.')
+        snap = _ship_snapshot(pr, sid)
+        lid = max([int(x.get('id') or 0) for x in store if isinstance(x, dict)] + [0]) + 1
+        store.append({'id': lid, 'name': name, 'ship': snap['ship'], 'saved': int(time.time()), 'data': snap})
+        del store[:-50]
+        NOTES.append({'kind': 'loadout', 'action': 'save', 'name': name, 'id': lid})
+    elif action == 'delete':
+        lid = _int(o.get('id') or 0, 1, 10 ** 9)
+        keep = [x for x in store if int(x.get('id') or 0) != lid]
+        if len(keep) == len(store):
+            raise ValueError('Loadout not found.')
+        pr.d[LOADOUT_KEY] = keep
+        NOTES.append({'kind': 'loadout', 'action': 'delete', 'id': lid})
+    elif action == 'apply':
+        lid = _int(o.get('id') or 0, 1, 10 ** 9)
+        lo = next((x for x in store if isinstance(x, dict) and int(x.get('id') or 0) == lid), None)
+        if not lo:
+            raise ValueError('Loadout not found.')
+        sid = str(o.get('ship') or pr.d['active_ship'])
+        if sid not in pr.d['ships']:
+            raise ValueError('Ship not found.')
+        placed, skipped, created = _apply_loadout(pr, m, lo.get('data') or {}, sid, bool(o.get('adapt', True)))
+        NOTES.append({'kind': 'loadout', 'action': 'apply', 'name': lo.get('name'), 'placed': placed,
+                      'created': created, 'skipped': skipped})
+    else:
+        raise ValueError('Unknown action: %s', action)
+    pr.dirty = True
+
+
 # ------------------------------------------------------------------ inventory management: several items at once (the panel's selection)
 def _ids(pr, o):
     """The operation's item ids (those that still exist), without repeats, in the given order."""
@@ -1102,14 +1467,20 @@ def op_equip_many(pr, m, o):
     if sid not in pr.d['ships']:
         raise ValueError('Ship not found.')
     cid = _int(o.get('config') or pr.ship(sid)['active_config'], 1, 2)
+    adapt, adapted = bool(o.get('adapt')), {'module': 0, 'qfc': 0}
     done = skipped = 0
     for i in _slot_cpu_last(pr, _ids(pr, o))[::-1]:          # a Slot CPU first: it opens the extra slots
+        if adapt:
+            kind = _adapt(pr, m, i, sid)
+            if kind:
+                adapted[kind] += 1
         places = _places(pr, i)
         if any(p['ship'] != sid or p['config'] == cid for p in places) or not _equip_anywhere(pr, m, i, sid, cid):
             skipped += 1
         else:
             done += 1
-    NOTES.append({'kind': 'equip_many', 'done': done, 'skipped': skipped})
+    NOTES.append({'kind': 'equip_many', 'done': done, 'skipped': skipped, 'adapted': adapted['module'] + adapted['qfc'],
+                  'module': adapted['module'], 'qfc': adapted['qfc']})
     pr.sync_equipment()
     m.apply_stats()
     pr.dirty = True
@@ -1458,6 +1829,42 @@ def op_rng(pr, m, o):
     pr.dirty = True
 
 
+def op_rng_many(pr, m, o):
+    """The same random-attribute changes on several items at once (the selection's "Edit" window): every item takes the fields its kind
+    accepts (a module its ships, a QFC its bound ship and level, a cannon its star ...); the others are skipped, not an error."""
+    ids, done, skipped = _ids(pr, o), 0, 0
+    for i in ids:
+        loot = pr.d['items'][str(i)]
+        t = rng_kind(loot)
+        if not t:
+            skipped += 1
+            continue
+        pool, x = rng_pool(loot), {'item': i}
+        if 'attribute' in o:
+            ns = [[str(a), v] for a, v in o.get('attribute') or []]
+            names = [a for a, _v in ns]
+            if not ns or len(ns) > pool['max_attributes'] or len(set(names)) != len(names) or any(a not in pool['attribute'] for a in names):
+                skipped += 1
+                continue
+            x['attribute'] = ns
+        if 'ships' in o and t == 'module':
+            x['ships'] = o['ships']
+        if 'ship' in o and t == 'qfc':
+            x['ship'] = o['ship']
+        if 'level' in o and t == 'qfc':
+            x['level'] = o['level']
+        if 'right' in o and pool.get('right') is not None:
+            x['right'] = o['right']
+        if 'star' in o and pool.get('star'):
+            x['star'] = o['star']
+        if len(x) > 1:
+            op_rng(pr, m, x)
+            done += 1
+        else:
+            skipped += 1
+    NOTES.append({'kind': 'rng_many', 'done': done, 'skipped': skipped})
+
+
 def op_cpu_charges(pr, m, o):
     """Remaining uses of a CPU that works with uses (extra_uses; per lootId, refilled in the game)."""
     import shop as SHP
@@ -1497,7 +1904,7 @@ OPS = {'pilot': op_pilot, 'give': op_give, 'carry': op_move, 'delete': op_delete
             'rng': op_rng, 'cpu_charges': op_cpu_charges, 'duplicate': op_duplicate, 'match': op_match, 'copy_config': op_copy_config,
             'equip_many': op_equip_many, 'unequip_many': op_unequip_many, 'remove': op_remove, 'replace': op_replace, 'level_many': op_level_many,
             'duplicate_many': op_duplicate_many, 'trim': op_trim, 'design_all': op_design_all, 'stats': op_stats,
-            'convert_points': op_convert_points}
+            'convert_points': op_convert_points, 'skylab': op_skylab, 'rng_many': op_rng_many, 'loadout': op_loadout}
 
 
 def apply(path, ops, original=None):

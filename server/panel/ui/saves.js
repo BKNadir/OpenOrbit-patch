@@ -15,6 +15,7 @@ Object.assign(ICONS, {
   heart: '<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8z"/>',
   gauge: '<path d="M12 14l4-4"/><path d="M3.3 19a10 10 0 1 1 17.4 0"/>',
   cpu: '<rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v4M15 1v4M9 19v4M15 19v4M1 9h4M1 15h4M19 9h4M19 15h4"/>',
+  redo: '<polyline points="23 4 23 10 17 10"/><path d="M20.5 15a9 9 0 1 1-2.1-9.4L23 10"/>',
 });
 
 const COMPANY_TAG = { 1: 'MMO', 2: 'EIC', 3: 'VRU' };
@@ -174,12 +175,12 @@ function trash(entries) {
 
 // ================================================================== CHARACTER EDITOR
 const SE = { slot: null, name: '', v: null, tab: 'pilot', ship: null, config: null, busy: false, catalog: null, search: '', ammoFilled: false, invKind: 'all', resourceSearch: '',
-  sel: new Set(), selMode: false, invGroup: true, invSort: 'name', invEquipped: false };
+  sel: new Set(), selMode: false, invGroup: true, invSort: 'name', invEquipped: false, invFilter: 'all', skSel: new Set(), drag: null };
 const SE_TABS = [
   ['pilot', N('Pilot'), 'user', 'pilotSheet_normal'], ['hangar', N('Hangar'), 'hangar', 'hangar_normal'], ['drones', N('Drones'), 'drone', null],
   ['pet', 'P.E.T.', 'paw', 'pet_normal'], ['inventory', N('Inventory'), 'box', 'assembly_normal'], ['ammunition', N('Ammunition'), 'ammo', null],
-  ['sources', N('Resources'), 'gem', 'refinement_normal'], ['boosters', N('Boosters'), 'zap', 'booster_normal'], ['maintenance', N('Maintenance'), 'wrench', 'settings_normal'],
-  ['stats', N('Statistics'), 'star', null],
+  ['sources', N('Resources'), 'gem', 'refinement_normal'], ['boosters', N('Boosters'), 'zap', 'booster_normal'], ['skylab', N('Skylab'), 'lab', 'skylab_normal'],
+  ['maintenance', N('Maintenance'), 'wrench', 'settings_normal'], ['stats', N('Statistics'), 'star', null],
 ];
 const SE_CATEGORY = { all: N('All'), ship: N('Ships'), design: N('Ship designs'), laser: N('Lasers'), rocket_launcher: N('Rocket launchers'), generator: N('Generators'),
   extras: N('Extras and CPUs'), module: N('Modules and cores'), heavy: N('Heavy weapons'), drone: N('Drones and formations'), pet: 'P.E.T.', ammunition: N('Ammunition'),
@@ -191,10 +192,11 @@ const SE_RESET = [['hints', N('Show tips again (closed and already shown ones, e
   ['ui', N('Reset menu bars and window positions')], ['game_settings', N("Reset the game's Settings window (graphics, sound, gameplay)")],
   ['active_quests', N('Drop accepted missions (finished ones stay)')], ['history', N('Clear the logbook and account history')]];
 const SE_FIELD = { name: N('Pilot name'), company: N('Company'), level: N('Level'), ep: N('Experience (EP)'), credits: N('Credits'), uridium: N('Uridium'), honor: N('Honor'),
-  premium: 'Premium', active_ship: N('Active ship'), map: N('Map'), hp: N('Ship hit points'), stats: N('Statistics (parts changed)') };
+  premium: 'Premium', active_ship: N('Active ship'), map: N('Map'), hp: N('Ship hit points'), stats: N('Statistics (parts changed)'),
+  skylab: N('Skylab modules (changed)'), loadout: N('Loadouts') };
 
 function seOpen(k) {
-  Object.assign(SE, { slot: k.id, name: k.name, v: null, tab: 'pilot', ship: null, config: null });
+  Object.assign(SE, { slot: k.id, name: k.name, v: null, tab: 'pilot', ship: null, config: null, skSel: new Set() });
   $('#content').scrollTop = 0;
   renderEditor();
 }
@@ -249,8 +251,20 @@ function seNotes(notes) {
     else if (n.kind === 'match') toast(T('{0} identical items updated.', n.count), 'ok');
     else if (n.kind === 'copy_config') toast(T('{0} items copied.', n.copied) + (n.skipped ? ' ' + T('{0} left out: no slot for them, or not compatible with this ship.', n.skipped) : ''),
       n.skipped ? 'info' : 'ok', 7000);
-    else if (n.kind === 'equip_many') toast(T('{0} items equipped.', n.done) + (n.skipped ? ' ' + T('{0} left in the inventory: no free slot, or equipped on another ship.', n.skipped) : ''),
+    else if (n.kind === 'equip_many') toast(T('{0} items equipped.', n.done) + (n.skipped ? ' ' + T('{0} left in the inventory: no free slot, or equipped on another ship.', n.skipped) : '')
+      + (n.adapted ? ' ' + T('{0} modules and {1} cores adapted to the ship.', n.module || 0, n.qfc || 0) : ''),
       n.done ? (n.skipped ? 'info' : 'ok') : 'info', n.skipped ? 7000 : 4200);
+    else if (n.kind === 'adapt') toast(T('Adapted to the ship: {0} modules and {1} cores.', n.module, n.qfc), 'info');
+    else if (n.kind === 'rng_many') toast(T('{0} items updated.', n.done) + (n.skipped ? ' ' + T('{0} skipped: their kind does not take these values.', n.skipped) : ''),
+      n.done ? (n.skipped ? 'info' : 'ok') : 'info', n.skipped ? 7000 : 4200);
+    else if (n.kind === 'skylab_fix') toast(n.energy ? T('Station rules fixed.') : T('Base and Xeno modules fixed; some modules were switched off because energy was still short.'),
+      n.energy ? 'ok' : 'info');
+    else if (n.kind === 'loadout') {
+      if (n.action === 'save') toast(T('Preset saved: {0}', n.name), 'ok');
+      else if (n.action === 'delete') toast(T('Preset deleted.'), 'ok');
+      else if (n.action === 'apply') toast(T('{0}: {1} items placed ({2} new copies, {3} skipped).', n.name, n.placed, n.created, n.skipped),
+        n.skipped ? 'info' : 'ok', n.skipped ? 7000 : 4200);
+    }
     else if (n.kind === 'unequip_many') toast(T('{0} items unequipped.', n.done), 'ok');
     else if (n.kind === 'remove') toast(T('{0} items deleted.', n.count), n.count ? 'ok' : 'info');
     else if (n.kind === 'replace') toast(T('{0} items replaced.', n.count) + (n.refused ? ' ' + T("{0} couldn't be equipped in their old place: they are in the inventory.", n.refused) : ''),
@@ -293,6 +307,7 @@ const seTabDescription = id => T({ pilot: N('Name, company, level, experience, h
   drones: N('Drones, their levels, upgrades and equipment.'), pet: N('P.E.T.: level, fuel, open slots and equipment.'),
   inventory: N('Unequipped items: equip them, change their level or delete them.'), ammunition: N('Laser ammo, rockets, mines and special ammo.'),
   sources: N('Ores in the cargo and collectible resources.'), boosters: N('Timed bonuses and their remaining time.'),
+  skylab: N('Station modules: levels, on/off state, storage and production, edited freely on the draft.'),
   maintenance: N('Repair, home station, key bindings and state resets.'),
   stats: N('Rank point breakdown, destroyed aliens and players, deaths, gate times.') }[id]);
 
@@ -305,6 +320,9 @@ function seBar(v) {
     ro ? badge(T('Read-only'), 'warn')
       : f.number ? h('button', { class: 'se-change exists', type: 'button', onclick: seChanges, title: T('View changes') }, h('span', { class: 'se-pulse' }), T('{0} unsaved changes', f.number), icon('chevR'))
         : h('span', { class: 'se-change' }, icon('check'), T('Same as the save')),
+    ro ? null : btn('', seGlobalSearch, 'ghost icon', 'search', { title: T('Search everything (Ctrl+K)') }),
+    ro ? null : btn('', seUndo, 'ghost icon', 'undo', { disabled: !v.undo, title: T('Undo (Ctrl+Z)') }),
+    ro ? null : btn('', seRedo, 'ghost icon', 'redo', { disabled: !v.redo, title: T('Redo (Ctrl+Y)') }),
     ro ? null : btn(T('Cancel'), seCancel, 'ghost', 'undo', { disabled: !f.number }),
     ro ? null : btn(T('Save'), seSave, 'primary', 'save', { disabled: !f.number }));
 }
@@ -370,8 +388,64 @@ function shipPicker(v, g) {
     h('div', { class: 'seg' }, Object.keys(g.configs).map(c => h('button', { class: c === SE.config ? 'on info' : '', onclick: () => { SE.config = c; seRender(); } },
       T('Config {0}', c), c === g.active_config ? ' •' : ''))));
 }
-const moveOp = (id, direction, tgt) => ({ operation: 'carry', direction, target: tgt.target, ship: SE.ship, config: +SE.config, drone: tgt.drone || 0, set: tgt.set || '', item: id });
-const equipTarget = tgt => ({ target: tgt.target, ship: SE.ship, config: +SE.config, drone: tgt.drone || 0, set: tgt.set || '' });
+const moveOp = (id, direction, tgt, adapt) => ({ operation: 'carry', direction, target: tgt.target, ship: SE.ship, config: +SE.config,
+  drone: tgt.drone || 0, set: tgt.set || '', item: id, ...(adapt ? { adapt: true } : {}) });
+const equipTarget = (tgt, adapt) => ({ target: tgt.target, ship: SE.ship, config: +SE.config, drone: tgt.drone || 0,
+  set: tgt.set || '', ...(adapt ? { adapt: true } : {}) });
+
+// drag and drop: an inventory tile or a fitted item can be dropped on a slot (or an empty slot) and a fitted item on the inventory.
+// The drops use the same game operations as the menus, so the rules, adaptation and the draft stay the same.
+const sePlaceOf = tgt => ({ ship: SE.ship, config: +SE.config, target: tgt.target, drone: tgt.drone || 0, set: tgt.set || '', slot: tgt.slot || '' });
+function seDragStart(ev, id, place) {
+  if (SE.v.read_only) return ev.preventDefault();
+  SE.drag = { id: +id, place: place || null };
+  try { ev.dataTransfer.setData('text/plain', String(id)); ev.dataTransfer.effectAllowed = 'move'; } catch (e) { /* older browsers */ }
+}
+function seDragEnd() { SE.drag = null; }
+const seDragOver = ev => { if (SE.drag) { ev.preventDefault(); ev.currentTarget.classList.add('drop'); } };
+const seDragLeave = ev => ev.currentTarget.classList.remove('drop');
+async function seDropSlot(ev, tgt, occupied) {
+  ev.preventDefault(); ev.stopPropagation(); ev.currentTarget.classList.remove('drop');
+  const d = SE.drag; SE.drag = null;
+  if (!d || SE.v.read_only || (occupied && +occupied === d.id)) return;
+  const e = SE.idx.get(d.id); if (!e) return;
+  const slotOK = tgt.target === 'ship' ? !tgt.slot || e.slot === tgt.slot
+    : tgt.target === 'drone' ? (SE_DESIGN_SLOTS.includes(tgt.slot) ? e.slot === tgt.slot : !SE_DESIGN_SLOTS.includes(e.slot))
+      : tgt.target === 'pet' ? (tgt.slot === 'heat' ? e.heat : e.pet_slot === tgt.slot) : true;
+  if (!slotOK) return toast(T('This item goes in another slot.'), 'err');
+  const g = seShip(SE.v);
+  if (!await seAskAdapt([e], g)) return;
+  const ops = [];
+  if (occupied) ops.push({ operation: 'carry', direction: 'kick', ...sePlaceOf(tgt), item: occupied });
+  if (d.place && !(d.place.ship === SE.ship && +d.place.config === +SE.config && d.place.target === tgt.target
+      && (+d.place.drone || 0) === (+tgt.drone || 0) && (d.place.set || '') === (tgt.set || '') && (d.place.slot || '') === (tgt.slot || '')))
+    ops.push({ operation: 'carry', direction: 'kick', ...d.place, item: d.id });
+  ops.push(moveOp(d.id, 'equip', tgt, !!seAdaptKind(e, g.lootId)));
+  seApply(...ops);
+}
+function seDropInventory(ev) {
+  ev.preventDefault(); ev.stopPropagation(); if (ev.currentTarget.classList) ev.currentTarget.classList.remove('drop');
+  const d = SE.drag; SE.drag = null;
+  if (!d || !d.place || SE.v.read_only) return;
+  seApply({ operation: 'carry', direction: 'kick', ...d.place, item: d.id });
+}
+// equipment and ships: an unstable module lists the ships it works on, a Quantum Fluid Core is bound to one ship. Before equipping on a ship
+// that does not accept the item, ask once and let save_editor._adapt add the ship (module) or bind the core to it (and take it off the others).
+function seAdaptKind(e, shipLoot) {
+  if (!shipLoot || !e.rng) return null;
+  if (e.rng.type === 'module') return (e.rng.ships || []).includes(shipLoot) ? null : 'module';
+  if (e.rng.type === 'qfc') return e.rng.ship === shipLoot ? null : 'qfc';
+  return null;
+}
+async function seAskAdapt(es, g) {
+  if (!g) return true;
+  const mods = es.filter(e => seAdaptKind(e, g.lootId) === 'module'), qfcs = es.filter(e => seAdaptKind(e, g.lootId) === 'qfc');
+  if (!mods.length && !qfcs.length) return true;
+  const parts = [];
+  if (mods.length) parts.push(T('{0} module(s) will accept {1}.', mods.length, itemName(g.lootId)));
+  if (qfcs.length) parts.push(T('{0} Quantum Fluid Core(s) will be bound to {1}; they are taken off the other ships.', qfcs.length, itemName(g.lootId)));
+  return await confirmBox(T('Adapt to {0}?', itemName(g.lootId)), parts.join(' '), { ok: T('Adapt and equip') });
+}
 const lvlBadge = e => [e.upgrade ? h('span', { class: 'se-badge-lv' }, '+' + e.upgrade) : null, e.level ? h('span', { class: 'se-badge-lv left' }, T('Lv {0}', e.level)) : null];
 
 // button with an item icon: the tooltip reads the example's info (upgrade, random attributes, CPU allowance) from the button's _item
@@ -383,11 +457,14 @@ function seItemButton(props, e, ...kids) {
 const seIsEditable = e => !!(e.maximum || e.level || e.rng || SE.v.rights[e.lootId]);
 function seCell(e, tgt) {
   const on = SE.sel.has(e.id);
-  return seItemButton({ class: 'se-cell full' + (on ? ' picked' : ''), type: 'button',
+  return seItemButton({ class: 'se-cell full' + (on ? ' picked' : ''), type: 'button', draggable: !SE.v.read_only,
+    ondragstart: ev => seDragStart(ev, e.id, sePlaceOf(tgt)), ondragend: seDragEnd,
+    ondragover: seDragOver, ondragleave: seDragLeave, ondrop: ev => seDropSlot(ev, tgt, e.id),
     onclick: ev => { if (SE.v.read_only) return; if (SE.selMode) return seSelToggle([e.id]); seItemMenu(ev.currentTarget, e, tgt); } }, e,
   itemIcon(e.lootId, 44), ...lvlBadge(e), on ? h('span', { class: 'se-tick' }, icon('check')) : null);
 }
 const seEmptyCell = (tgt, iconEl = 'plus', title = T('Empty slot: equip')) => h('button', { class: 'se-cell vacant', type: 'button', title: title, disabled: SE.v.read_only,
+  ondragover: seDragOver, ondragleave: seDragLeave, ondrop: ev => seDropSlot(ev, tgt),
   onclick: () => sePickEquip(tgt) }, icon(iconEl));
 function seSlotBox(name, c, tgt, extra) {
   const ids = c.items.map(e => e.id), all = ids.length && ids.every(i => SE.sel.has(i));
@@ -406,7 +483,10 @@ function seItemMenu(anchor, e, tgt) {
     { label: T('Unequip (to inventory)'), ic: 'download', fn: () => seApply(moveOp(e.id, 'kick', tgt)) },
     seIsEditable(e) ? { label: T('Edit…'), ic: 'edit', fn: () => seEdit(e) } : null,
     { label: T('Duplicate…'), ic: 'copy', fn: () => seDuplicate(e, tgt) },
-    { label: T('Fill the free slots with copies'), ic: 'wand', fn: () => seApply({ operation: 'duplicate', item: e.id, fill: true, equip: equipTarget(tgt) }) },
+    { label: T('Fill the free slots with copies'), ic: 'wand', fn: async () => {
+      const g = seShip(SE.v);
+      if (await seAskAdapt([e], g)) seApply({ operation: 'duplicate', item: e.id, fill: true, equip: equipTarget(tgt, !!seAdaptKind(e, g.lootId)) });
+    } },
     { label: T('Replace…'), ic: 'refresh', fn: () => seReplace([e]) },
     { label: T('Select several…'), ic: 'check', fn: () => { SE.selMode = true; seSelToggle([e.id]); } },
     '-',
@@ -423,9 +503,10 @@ function seDuplicate(e, tgt) {
       field(T('Number of copies'), count),
       equip ? h('label', { class: 'row small', style: { gap: '8px', marginTop: '10px' } }, equip, T('Equip the copies in the free slots (the rest go to the inventory)')) : null],
     foot: [btn(T('Cancel'), () => m.close(), 'ghost'), btn(T('Duplicate'), async () => {
-      const n = Math.max(1, Math.min(500, Math.round(+count.value) || 1));
+      const n = Math.max(1, Math.min(500, Math.round(+count.value) || 1)), g = seShip(SE.v);
+      if (equip && equip.checked && !await seAskAdapt([e], g)) return;
       m.close();
-      seApply({ operation: 'duplicate', item: e.id, count: n, equip: equip && equip.checked ? equipTarget(tgt) : undefined });
+      seApply({ operation: 'duplicate', item: e.id, count: n, equip: equip && equip.checked ? equipTarget(tgt, !!seAdaptKind(e, g.lootId)) : undefined });
     }, 'primary', 'copy')] });
 }
 
@@ -538,16 +619,20 @@ function groupItems(entries) {
 // put in an empty slot: those in the inventory that fit, or give from the catalog and put in
 const SE_DESIGN_SLOTS = ['design', 'visual'];          // a drone's two design slots: with bonuses, look only
 function sePickEquip(tgt) {
-  const v = SE.v;
+  const v = SE.v, g = seShip(v);
   const eligible = v.inventory.filter(e => seIsUsable(e) && (tgt.target === 'ship' ? e.targets.includes('ship') && e.slot === tgt.slot
     : tgt.target === 'drone' ? e.targets.includes('drone') && (SE_DESIGN_SLOTS.includes(tgt.slot) ? e.slot === tgt.slot : !SE_DESIGN_SLOTS.includes(e.slot))
       : e.targets.includes('pet') && (tgt.slot === 'heat' ? e.heat : e.pet_slot === tgt.slot)))
-    .sort((a, b) => seIsEquipped(b) - seIsEquipped(a));          // items of the other config first: free copies stay free
+    .sort((a, b) => seIsEquipped(b) - seIsEquipped(a) || (seAdaptKind(a, g.lootId) ? 1 : 0) - (seAdaptKind(b, g.lootId) ? 1 : 0));
   const title = tgt.target === 'drone' ? (tgt.slot === 'design' ? T('Drone design') : tgt.slot === 'visual' ? T('Drone look') : T('Drone equipment')) : slotName(tgt.slot);
   const m = modal({ title: T('{0}: equip an item', title), wide: true, body: [
-    eligible.length ? h('div', { class: 'se-selection' }, groupItems(eligible).map(gr => seItemButton({ class: 'se-selection-item', type: 'button',
-      onclick: () => { m.close(); seApply(moveOp(gr[0].id, 'equip', tgt)); } }, gr[0], itemIcon(gr[0].lootId, 56), ...lvlBadge(gr[0]),
-      h('span', { class: 'name' }, itemName(gr[0].lootId)), gr.length > 1 ? h('span', { class: 'se-qty' }, '×' + gr.length) : null)))
+    eligible.length ? h('div', { class: 'se-selection' }, groupItems(eligible).map(gr => { const ak = seAdaptKind(gr[0], g.lootId);
+      return seItemButton({ class: 'se-selection-item' + (ak ? ' incompat' : ''), type: 'button',
+        title: ak === 'module' ? T('Not one of this module’s ships yet: {0} is added when it is equipped.', itemName(g.lootId))
+          : ak === 'qfc' ? T('Bound to another ship: it is re-bound to {0} when it is equipped.', itemName(g.lootId)) : undefined,
+        onclick: async () => { m.close(); if (!await seAskAdapt([gr[0]], g)) return; seApply(moveOp(gr[0].id, 'equip', tgt, !!ak)); } },
+      gr[0], itemIcon(gr[0].lootId, 56), ...lvlBadge(gr[0]), h('span', { class: 'name' }, itemName(gr[0].lootId)),
+      ak ? h('span', { class: 'se-compat' }, icon('wand'), T('adapt')) : null, gr.length > 1 ? h('span', { class: 'se-qty' }, '×' + gr.length) : null); }))
       : h('div', { class: 'empty' }, icon('box'), h('div', null, T('No item in the inventory fits here.'))),
     h('div', { class: 'se-selection-bottom' }, h('span', { class: 'small muted' }, T("If it isn't in the inventory, you can add it from the catalog and equip it here directly.")),
       btn(T('Add from catalog and equip'), () => { m.close(); seCatalog({ equip: tgt, title }); }, 'primary sm', 'plus'))],
@@ -595,13 +680,62 @@ async function seCatalog(o = {}) {
     if (!st.sec) return;
     if (o.pick) { m.close(); return o.pick(st.sec); }
     const n = single(st.sec) ? 1 : Math.max(1, Math.round(+count.value) || 1), lid = st.sec;
-    const ok = await seApply({ operation: 'give', items: [[lid, n]], equip: o.equip ? equipTarget(o.equip) : undefined });
+    const ok = await seApply({ operation: 'give', items: [[lid, n]], equip: o.equip ? equipTarget(o.equip, true) : undefined });
     if (ok) { toast(T('Added: {0}', (n > 1 ? fmtN(n) + ' × ' : '') + itemName(lid)), 'ok'); if (o.equip) m.close(); }
   }
   const m = modal({ title: o.title ? T('Catalog: {0}', o.title) : T('Add item'), wide: true,
     sub: o.pick ? T('The new items go where the old ones were equipped, in every config.') : T("Items are granted through the game's reward path: ships to the hangar, equipment to the inventory, ammo and resources to their counters."),
     body: [h('div', { class: 'se-catalog' }, left, h('div', { class: 'se-cat-right' }, search, grid)), sub], foot: [btn(T('Close'), () => m.close(), 'ghost')] });
   m.box.classList.add('se-catalog-modal');
+  render();
+}
+
+// find anything in the editor: tabs, ships, drones, fitted and inventory items, ammunition, ores, resources, boosters, station modules
+// and loadouts; a result opens the right tab and selects the item, ship, module or filter.
+function seGlobalSearch() {
+  const v = SE.v;
+  if (!v) return;
+  const inp = h('input', { class: 'input game-search', placeholder: T('Search items, ships, modules, tabs…') });
+  const out = h('div', { class: 'se-search-results' });
+  const goTab = (tab, fn) => { SE.tab = tab; if (fn) fn(); $('#content').scrollTop = 0; m.close(); seRender(); };
+  const goItem = e => {
+    if (e.ship && e.configs?.length) goTab('hangar', () => { SE.ship = e.ship; SE.config = e.configs[0]; SE.sel = new Set([e.id]); SE.selMode = true; });
+    else goTab('inventory', () => { SE.search = e.lootId; SE.invEquipped = true; SE.invKind = 'all'; SE.invFilter = 'all'; SE.sel = new Set([e.id]); SE.selMode = true; });
+  };
+  const nameOf = l => (typeof itemName === 'function' ? itemName(l) : l) || l;
+  const hit = (l, q) => String(l).includes(q) || nameOf(l).toLowerCase().includes(q);
+  const results = q => {
+    q = q.trim().toLowerCase();
+    if (!q) return [];
+    const R = [];
+    for (const s of SE_TABS) if (T(s[1]).toLowerCase().includes(q) || String(seTabDescription(s[0])).toLowerCase().includes(q))
+      R.push({ label: T(s[1]), sub: T('Tab'), ic: s[2], fn: () => goTab(s[0]) });
+    for (const sh of v.ships) if (hit(sh.lootId, q)) R.push({ label: nameOf(sh.lootId), sub: T('Ship'), ic: 'ship',
+      fn: () => goTab('hangar', () => { SE.ship = sh.id; SE.config = null; }) });
+    for (const d of v.drones) if (hit(d.lootId, q)) R.push({ label: nameOf(d.lootId), sub: T('Drone'), ic: 'drone', fn: () => goTab('drones') });
+    for (const e of SE.idx.values()) if (hit(e.lootId, q)) R.push({ label: nameOf(e.lootId), sub: seIsEquipped(e) ? T('Equipped') : T('Inventory'),
+      ic: 'box', fn: () => goItem(e) });
+    for (const [l, n, kind] of v.ammunition) if (hit(l, q)) R.push({ label: nameOf(l), sub: T('Ammunition'), ic: 'ammo', fn: () => goTab('ammunition') });
+    for (const [, l] of v.ores) if (hit(l, q)) R.push({ label: nameOf(l), sub: T('Ore'), ic: 'gem', fn: () => goTab('sources') });
+    for (const [l] of v.sources) if (hit(l, q)) R.push({ label: nameOf(l), sub: T('Resource'), ic: 'gift', fn: () => goTab('sources', () => { SE.resourceSearch = l; }) });
+    for (const [l] of v.boosters) if (hit(l, q)) R.push({ label: nameOf(l), sub: T('Booster'), ic: 'zap', fn: () => goTab('boosters') });
+    for (const m of (v.skylab?.modules || [])) if (hit(m.id, q) || String(skModuleName(m.id)).toLowerCase().includes(q))
+      R.push({ label: skModuleName(m.id), sub: T('Station module'), ic: 'lab', fn: () => goTab('skylab', () => { SE.skSel = new Set([m.id]); }) });
+    for (const lo of (v.loadouts || [])) if (String(lo.name).toLowerCase().includes(q)) R.push({ label: lo.name, sub: T('Loadout'), ic: 'layers',
+      fn: () => goTab('hangar') });
+    const seen = new Set(), uniq = [];
+    for (const r of R) { const k = r.sub + '|' + r.label; if (!seen.has(k)) { seen.add(k); uniq.push(r); } }
+    return uniq.slice(0, 80);
+  };
+  const render = () => {
+    const R = results(inp.value);
+    out.replaceChildren(...R.map(r => h('button', { class: 'se-result', type: 'button', onclick: r.fn }, icon(r.ic || 'box'),
+      h('span', { class: 'grow' }, r.label), h('span', { class: 'small muted' }, r.sub))));
+    if (!R.length) out.replaceChildren(h('div', { class: 'empty' }, icon('search'), h('div', null, inp.value.trim() ? T('Nothing found.') : T('Type to search everything.'))));
+  };
+  const m = modal({ title: T('Search everything'), wide: true, body: [inp, out], foot: [btn(T('Close'), () => m.close(), 'ghost')] });
+  inp.addEventListener('input', render);
+  setTimeout(() => inp.focus(), 30);
   render();
 }
 
@@ -701,6 +835,7 @@ function seHangar(v) {
     btn(g.favorite ? T('Remove from favourites') : T('Make favourite'), () => seApply({ operation: 'favorite', ship: g.id, favorite: !g.favorite }), 'sm', 'star', { disabled: ro }),
     btn(T('Transfer…'), () => seTransfer(v, g), 'sm', 'copy', { disabled: ro, title: T("Moves this ship's equipment to another ship.") }),
     btn(T('Copy to…'), () => seCopyConfig(v, g), 'sm', 'copy', { disabled: ro || v.ships.length < 2, title: T("Copies this ship's equipment to another ship; this ship keeps its own.") }),
+    btn(T('Loadouts…'), () => seLoadouts(v, g), 'sm', 'layers', { disabled: ro, title: T('Named setups of this pilot, saved in the save.') }),
     btn(T('Clear'), async () => await confirmBox(T('Empty config {0}?', SE.config), T('Items on the ship, drones and P.E.T. go back to the inventory.'), { ok: T('Clear'), danger: true })
       && seApply({ operation: 'clean_up', ship: g.id, config: +SE.config }), 'sm', 'trash', { disabled: ro }),
     btn(T('Remove'), async () => await confirmBox(T('Remove {0}?', itemName(g.lootId)), T('The ship leaves the hangar; its equipment goes to the inventory. Until you save, Discard undoes it.'),
@@ -719,7 +854,34 @@ function seHangar(v) {
         h('div', { class: 'seg' }, Object.keys(g.configs).map(c => h('button', { class: c === SE.config ? 'on info' : '', onclick: () => { SE.config = c; seRender(); } },
           T('Config {0}', c), c === g.active_config ? ' •' : ''))),
         tools)),
-    h('div', { class: 'se-slots' }, g.slots.map(y => seSlotBox(slotName(y), cfg[y], { target: 'ship', slot: y }))));
+    h('div', { class: 'se-slots' }, g.slots.map(y => seSlotBox(slotName(y), cfg[y], { target: 'ship', slot: y }))),
+    seHangarInventory(v, g));
+}
+
+// compact inventory in the Hangar tab (the Inventory tab is a separate view): drag an item onto a slot, or drop a fitted item here to
+// unequip it. Clicking an item equips it on the selected config (with the usual adaptation) or opens its edit window.
+function seHangarInventory(v, g) {
+  const ro = v.read_only, usable = v.inventory.filter(e => seIsUsable(e) && e.targets.includes('ship'));
+  const groups = groupItems(usable).slice(0, 160);
+  const tile = gr => {
+    const e = gr[0], ak = seAdaptKind(e, g.lootId);
+    const why = ak === 'module' ? ' — ' + T('{0} is added to the module’s ships.', itemName(g.lootId))
+      : ak === 'qfc' ? ' — ' + T('The core is bound to {0}.', itemName(g.lootId)) : '';
+    return seItemButton({ class: 'se-inv-item' + (ak ? ' incompat' : ''), type: 'button', draggable: !ro,
+      ondragstart: ev => seDragStart(ev, e.id, null), ondragend: seDragEnd, title: itemName(e.lootId) + why,
+      onclick: ev => { if (ro) return; popMenu(ev.currentTarget, [
+        { label: T('Equip on {0} · config {1}', itemName(g.lootId), SE.config) + (ak ? ' (' + T('adapt') + ')' : ''), ic: 'download',
+          fn: () => seAskAdapt([e], g).then(ok => ok && seApply({ operation: 'equip_many', items: [e.id], ship: g.id, config: +SE.config, adapt: !!ak })) },
+        seIsEditable(e) ? { label: T('Edit…'), ic: 'edit', fn: () => seEdit(e) } : null,
+      ].filter(Boolean)); } }, e, itemIcon(e.lootId, 40), h('span', { class: 'name' }, itemName(e.lootId)),
+      gr.length > 1 ? h('span', { class: 'se-qty' }, '×' + gr.length) : null);
+  };
+  return h('div', { class: 'card se-card se-hangar-inv', ondragover: ev => { if (SE.drag?.place) { ev.preventDefault(); ev.currentTarget.classList.add('drop'); } },
+    ondragleave: seDragLeave, ondrop: seDropInventory },
+    h('div', { class: 'row between', style: { marginBottom: '10px' } }, h('h2', { style: { margin: 0 } }, icon('box'), T('Inventory')),
+      h('span', { class: 'small muted' }, T('Drag an item onto a slot; drop a fitted item here to unequip it.'))),
+    groups.length ? h('div', { class: 'se-hangar-inv-grid' }, groups.map(tile))
+      : h('div', { class: 'empty' }, icon('box'), h('div', null, T('No free item to drag here; drop an equipped item here to unequip it.'))));
 }
 
 // copy of the setup: the target gets copies of the items (the source keeps its own); what the target has no slot for is left out
@@ -779,9 +941,34 @@ function seDrones(v) {
     h('p', { class: 'desc', style: { margin: '10px 0 8px' } }, T("Equipment lives in the selected ship's selected config (as in the game, every ship has two configs).")),
     ro ? null : h('div', { class: 'se-drone-extras' }, new_),
     ro || !v.drones.length ? null : h('div', { class: 'row wrap', style: { gap: '8px', marginTop: '12px' } },
+      btn(T('Level and upgrades on all drones…'), () => seDroneAll(v), 'sm', 'edit', { title: T('The same level and upgrade level on every drone.') }),
       btn(T('Design on all drones…'), () => seDesignAll(v, 'design'), 'sm', 'wand', { title: T('The same design on every drone of this config.') }),
       btn(T('Look on all drones…'), () => seDesignAll(v, 'visual'), 'sm', 'wand', { title: T('The same look on every drone of this config.') }))),
     v.drones.length ? h('div', { class: 'se-drones' }, v.drones.map(card)) : h('div', { class: 'card empty' }, icon('drone'), h('div', null, T('No drones.'))));
+}
+
+// the same level and upgrade level on every drone (save_editor.op_drone: each drone keeps its own limits)
+function seDroneAll(v) {
+  const maxLv = v.drone_levels.length, maxUp = Math.max(0, ...v.drones.map(d => d.max_upgrade));
+  const st = { doLv: false, level: Math.max(1, ...v.drones.map(d => d.level || 1)), doUp: false, upgrade: 0 };
+  const check = (key, text) => h('label', { class: 'row small', style: { gap: '8px' } }, h('input', { type: 'checkbox', checked: st[key],
+    onchange: e => { st[key] = e.target.checked; } }), text);
+  const m = modal({ title: T('Level and upgrades on all drones'), sub: T('{0} drones; each one stops at its own limit.', v.drones.length), body: [
+    h('div', { class: 'stack', style: { gap: '8px' } }, check('doLv', T('Set the level')),
+      h('input', { class: 'input num', type: 'number', min: 1, max: maxLv, value: st.level, oninput: e => { st.level = Math.max(1, Math.min(maxLv, Math.round(+e.target.value) || 1)); } })),
+    h('div', { class: 'stack', style: { gap: '8px', marginTop: '12px' } }, check('doUp', T('Set the upgrades')),
+      h('input', { class: 'input num', type: 'number', min: 0, max: maxUp, value: st.upgrade, oninput: e => { st.upgrade = Math.max(0, Math.min(maxUp, Math.round(+e.target.value) || 0)); } }))],
+  foot: [btn(T('Cancel'), () => m.close(), 'ghost'), btn(T('Apply'), async () => {
+    const ops = [];
+    for (const d of v.drones) {
+      const o = { operation: 'drone', drone: d.id };
+      if (st.doLv) o.level = Math.min(st.level, maxLv);
+      if (st.doUp) o.upgrade = Math.min(st.upgrade, d.max_upgrade);
+      if (o.level != null || o.upgrade != null) ops.push(o);
+    }
+    m.close();
+    if (ops.length && await seApply(...ops)) toast(T('{0} drones updated (in the draft).', ops.length), 'ok');
+  }, 'primary', 'check')] });
 }
 
 // the same design (or look) on every drone of the selected ship's config: one from the inventory, or from the catalog
@@ -862,20 +1049,24 @@ function seSelBar(v) {
   if (v.read_only || (!SE.selMode && !SE.sel.size)) return null;
   const es = [...SE.sel].map(i => SE.idx.get(i)).filter(Boolean), ids = es.map(e => e.id), g = seShip(v);
   const here = es.filter(e => e.ship === g.id && e.configs?.includes(String(SE.config)));
-  const fitted = es.filter(seIsEquipped), leveled = es.filter(e => e.maximum || e.level);
+  const fitted = es.filter(seIsEquipped);
   const kinds = new Set(es.map(e => e.lootId)).size;
   const go = async (...ops) => { if (await seApply(...ops)) { SE.sel.clear(); seRender(); } };
   return h('div', { class: 'card se-selbar' },
     h('div', { class: 'se-selbar-count' }, h('b', null, T('{0} selected', fmtN(es.length))), es.length ? h('span', { class: 'small muted' }, T('{0} kinds', kinds)) : null,
       !es.length ? h('span', { class: 'small muted' }, T('Click items to select them.')) : null),
     h('div', { class: 'row wrap', style: { gap: '6px' } },
-      btn(T('Equip on {0} · config {1}', itemName(g.lootId), SE.config), () => go({ operation: 'equip_many', items: ids, ship: g.id, config: +SE.config }), 'sm primary', 'download',
-        { disabled: !es.length, title: T('Each item goes where it belongs (ship, drones or P.E.T.) while there is room.') }),
-      btn(T('Equip on both configs'), () => go({ operation: 'equip_many', items: ids, ship: g.id, config: 1 }, { operation: 'equip_many', items: ids, ship: g.id, config: 2 }), 'sm', 'download',
-        { disabled: !es.length, title: T('Each item is equipped in config 1 and config 2 of {0} (as in the game, the same item can be in both).', itemName(g.lootId)) }),
+      btn(T('Equip on {0} · config {1}', itemName(g.lootId), SE.config), async () => {
+        if (await seAskAdapt(es, g)) go({ operation: 'equip_many', items: ids, ship: g.id, config: +SE.config, adapt: true });
+      }, 'sm primary', 'download', { disabled: !es.length, title: T('Each item goes where it belongs (ship, drones or P.E.T.) while there is room.') }),
+      btn(T('Equip on both configs'), async () => {
+        if (await seAskAdapt(es, g)) go({ operation: 'equip_many', items: ids, ship: g.id, config: 1, adapt: true },
+          { operation: 'equip_many', items: ids, ship: g.id, config: 2, adapt: true });
+      }, 'sm', 'download', { disabled: !es.length, title: T('Each item is equipped in config 1 and config 2 of {0} (as in the game, the same item can be in both).', itemName(g.lootId)) }),
       here.length ? btn(T('Unequip from this config'), () => go({ operation: 'unequip_many', items: here.map(e => e.id), ship: g.id, config: +SE.config }), 'sm', 'upload') : null,
       fitted.length ? btn(T('Unequip everywhere'), () => go({ operation: 'unequip_many', items: fitted.map(e => e.id) }), 'sm', 'upload') : null,
-      leveled.length ? btn(T('Level…'), () => seLevelMany(leveled), 'sm', 'edit') : null,
+      es.some(e => e.maximum || e.level || e.rng || SE.v.rights[e.lootId]) ? btn(T('Edit…'), () => seMultiEdit(es), 'sm', 'edit',
+        { title: T('Set the same values on every selected item: upgrade, P.E.T. level, attributes, ships, rerolls.') }) : null,
       btn(T('Replace…'), () => seReplace(es), 'sm', 'refresh', { disabled: !es.length }),
       btn(T('Duplicate…'), () => seDuplicateMany(es), 'sm', 'copy', { disabled: !es.length }),
       btn(T('Delete'), async () => await confirmBox(T('Delete {0} items?', es.length), fitted.length
@@ -904,6 +1095,112 @@ function seLevelMany(es) {
     m.close();
     if ('upgrade' in op || 'level' in op) seApply(op);
   }, 'primary', 'check')] });
+}
+
+// the same values on every selected item: upgrade level, P.E.T. level, random attributes, the ships a module works on, a core's bound ship,
+// rerolls and stars. Items whose kind does not take a value are skipped (save_editor: level_many, rng_many).
+function seMultiEdit(es) {
+  const v = SE.v, up = es.filter(e => e.maximum), pet = es.filter(e => e.level), rng = es.filter(e => e.rng);
+  const types = [...new Set(rng.map(e => e.rng.type))], pools = rng.map(e => v.pools[e.lootId]).filter(Boolean);
+  const samePool = types.length === 1 && pools.length === rng.length && pools.every(p => JSON.stringify(p.attribute) === JSON.stringify(pools[0].attribute)
+    && p.unit === pools[0].unit && p.max_attributes === pools[0].max_attributes);
+  const pool = samePool ? pools[0] : null, fraction = pool?.unit === 'fraction';
+  const first = rng.find(e => e.rng.attribute);
+  const st = { doUp: false, upgrade: Math.max(0, ...up.map(e => e.upgrade || 0)), doLv: false, level: Math.max(1, ...pet.map(e => e.level || 1)),
+    doAttr: false, attribute: (first?.rng.attribute || []).map(([a, x]) => [a, fraction ? x * 100 : x]),
+    doShips: false, ships: [...(rng.find(e => e.rng.ships)?.rng.ships || [])],
+    doShip: false, ship: rng.find(e => e.rng.ship)?.rng.ship || v.ships.find(g => g.active)?.lootId,
+    doQLevel: false, qlevel: Math.max(1, ...rng.filter(e => e.rng.type === 'qfc').map(e => e.rng.level || 1)),
+    doRight: false, right: pool?.right ?? 0, doStar: false, star: Math.max(0, ...rng.map(e => e.rng.star || 0)) };
+  const sections = [];
+  const title = (t, extra) => h('div', { class: 'row between' }, h('div', { class: 'lbl' }, t), extra ? h('span', { class: 'small dim' }, extra) : null);
+  const check = (key, text) => h('label', { class: 'row small', style: { gap: '8px' } }, h('input', { type: 'checkbox', checked: st[key], onchange: e => { st[key] = e.target.checked; } }), text);
+  if (up.length) {
+    const out = h('b', { class: 'se-lv-value' }, '+' + st.upgrade), top = Math.max(...up.map(e => e.maximum));
+    sections.push(h('div', { class: 'se-edit' }, title(T('Upgrade level'), T('{0} items, each up to its own limit', up.length)),
+      h('div', { class: 'row', style: { gap: '10px' } }, h('input', { type: 'checkbox', checked: st.doUp, onchange: e => { st.doUp = e.target.checked; } }),
+        slider({ min: 0, max: top, value: st.upgrade, oninput: e => { st.upgrade = +e.target.value; out.textContent = '+' + st.upgrade; } }), out)));
+  }
+  if (pet.length) {
+    const seg = h('div', { class: 'seg' });
+    const render = () => seg.replaceChildren(...[1, 2, 3, 4].map(n => h('button', { class: n === st.level ? 'on info' : '', type: 'button',
+      onclick: () => { st.level = n; render(); } }, T('Lv {0}', n))));
+    render();
+    sections.push(h('div', { class: 'se-edit' }, title(T('P.E.T. level'), T('{0} items', pet.length)),
+      h('div', { class: 'row', style: { gap: '10px', alignItems: 'center' } }, h('input', { type: 'checkbox', checked: st.doLv, onchange: e => { st.doLv = e.target.checked; } }), seg)));
+  }
+  if (rng.length && !pool) sections.push(h('div', { class: 'small muted' }, T('Random attributes are left out: the selected items do not share the same attributes.')));
+  if (pool) {
+    const head = h('div', { class: 'lbl' }, T('Attributes'));
+    const lines = h('div', { class: 'se-attr' });
+    const renderAttr = () => lines.replaceChildren(...st.attribute.map((n, i) => h('div', { class: 'se-attr-row' },
+      h('select', { class: 'input', onchange: e => { n[0] = e.target.value; renderAttr(); } }, pool.attribute.map(a => h('option', { value: a, selected: a === n[0],
+        disabled: a !== n[0] && st.attribute.some(m => m[0] === a) }, attributeName(a)))),
+      h('label', { class: 'se-percent' }, h('input', { class: 'input num', type: 'number', min: 0, step: 0.1, value: Math.round(n[1] * 100) / 100,
+        oninput: e => { n[1] = Math.max(0, +e.target.value || 0); } }), '%'),
+      btn('', () => { st.attribute.splice(i, 1); renderAttr(); }, 'ghost sm icon', 'x', { title: T('Remove') }))),
+    st.attribute.length < pool.max_attributes ? btn(T('Add attribute'), () => {
+      const a = pool.attribute.find(x => !st.attribute.some(m => m[0] === x)); if (a) { st.attribute.push([a, pool.interval[0]]); renderAttr(); }
+    }, 'sm ghost', 'plus') : null);
+    renderAttr();
+    sections.push(h('div', { class: 'se-edit' }, h('div', { class: 'row between' }, head,
+      check('doAttr', T('Apply these attributes'))), h('div', { class: 'small dim' }, T('In the game {0}–{1}%, up to {2} attributes', fmtN(pool.interval[0]), fmtN(pool.interval[1]), pool.max_attributes)), lines));
+    if (pool.preference) {
+      const chips = h('div', { class: 'se-ship-chips' }), sorted = [...v.all_ships].sort((a, b) => itemName(a).localeCompare(itemName(b)));
+      const add = h('select', { class: 'input', onchange: e => { if (e.target.value && !st.ships.includes(e.target.value)) st.ships.push(e.target.value); renderShip(); } });
+      const renderShip = () => {
+        chips.replaceChildren(...st.ships.map((g, i) => h('span', { class: 'chip' }, gameIcon(g, 22, companyLower(v.pilot.company), 'ship'), itemName(g),
+          h('button', { class: 'btn ghost sm icon', type: 'button', onclick: () => { st.ships.splice(i, 1); renderShip(); } }, icon('x')))));
+        add.replaceChildren(h('option', { value: '' }, T('Add ship…')), ...sorted.filter(g => !st.ships.includes(g)).map(g => h('option', { value: g }, itemName(g))));
+      };
+      renderShip();
+      sections.push(h('div', { class: 'se-edit' }, title(T('Ships it works on')), h('div', { class: 'row small', style: { gap: '8px', marginBottom: '6px' } },
+        h('input', { type: 'checkbox', checked: st.doShips, onchange: e => { st.doShips = e.target.checked; } }), T('Apply to every selected module')), chips, add));
+    }
+    if (pool.max_level) sections.push(h('div', { class: 'se-edit' }, title(T('Bound ship and level')),
+      h('div', { class: 'row small', style: { gap: '8px', marginBottom: '8px' } }, h('input', { type: 'checkbox', checked: st.doShip, onchange: e => { st.doShip = e.target.checked; } }),
+        T('Bind every selected core to this ship'), h('select', { class: 'input', style: { maxWidth: '240px' }, onchange: e => { st.ship = e.target.value; } },
+          [...v.all_ships].sort((a, b) => itemName(a).localeCompare(itemName(b))).map(g => h('option', { value: g, selected: g === st.ship }, itemName(g))))),
+      h('div', { class: 'row small', style: { gap: '8px' } }, h('input', { type: 'checkbox', checked: st.doQLevel, onchange: e => { st.doQLevel = e.target.checked; } }),
+        T('Level'), h('input', { class: 'input num', type: 'number', min: 1, max: pool.max_level, value: st.qlevel,
+          oninput: e => { st.qlevel = Math.max(1, Math.min(pool.max_level, Math.round(+e.target.value) || 1)); } }))));
+    if (pool.right) {
+      const k = h('span');
+      const c = () => k.replaceChildren(stepBox(st.right, pool.right, n => { st.right = n; c(); }));
+      c();
+      sections.push(h('div', { class: 'se-edit line' }, check('doRight', T('Rerolls left')), k));
+    }
+    if (pool.star) {
+      const stars = h('div', { class: 'se-stars' });
+      const c = () => stars.replaceChildren(...Array.from({ length: pool.star + 1 }, (_, n) => h('button', { type: 'button', class: n && n <= st.star ? 'on' : '',
+        title: n ? '★'.repeat(n) : T('No stars'), onclick: () => { st.star = n; c(); } }, icon(n ? 'star' : 'x'))));
+      c();
+      sections.push(h('div', { class: 'se-edit line' }, check('doStar', T('Stars')), stars));
+    }
+  }
+  const m = modal({ title: T('Edit {0} items', es.length), sub: T('Only the values you tick are written; each item keeps its own limits.'), wide: true,
+    body: [h('div', { class: 'small muted', style: { marginBottom: '8px' } }, T('Items that do not have a field are left as they are.')), ...sections],
+    foot: [btn(T('Cancel'), () => m.close(), 'ghost'), btn(T('Apply'), async () => {
+      const ops = [];
+      if (st.doUp && up.length) ops.push({ operation: 'level_many', items: up.map(e => e.id), upgrade: st.upgrade });
+      if (st.doLv && pet.length) ops.push({ operation: 'level_many', items: pet.map(e => e.id), level: st.level });
+      if (pool && rng.length) {
+        const r = { operation: 'rng_many', items: rng.map(e => e.id) };
+        if (st.doAttr) {
+          if (!st.attribute.length) return toast(T('At least one attribute is needed.'), 'err');
+          r.attribute = st.attribute.map(([a, x]) => [a, fraction ? x / 100 : x]);
+        }
+        if (pool.preference && st.doShips) { if (!st.ships.length) return toast(T('Pick at least one ship.'), 'err'); r.ships = st.ships; }
+        if (pool.max_level && st.doShip) r.ship = st.ship;
+        if (pool.max_level && st.doQLevel) r.level = st.qlevel;
+        if (pool.right && st.doRight) r.right = st.right;
+        if (pool.star && st.doStar) r.star = st.star;
+        if (Object.keys(r).length > 2) ops.push(r);
+      }
+      if (!ops.length) return m.close();
+      m.close();
+      if (await seApply(...ops)) { SE.sel.clear(); toast(T('Selected items updated (in the draft).'), 'ok'); }
+    }, 'primary', 'check')] });
 }
 
 // replace the selection with another item, one for one, where they were equipped (catalog filtered to their slot when they share one)
@@ -940,11 +1237,17 @@ function seTrim(v) {
 }
 
 const SE_SORT = [['name', N('Name')], ['kind', N('Kind')], ['count', N('Quantity')], ['upgrade', N('Upgrade')], ['new', N('Newest')]];
+const SE_INV_FILTER = [['all', N('All')], ['compat', N('Compatible')], ['incompat', N('Incompatible')], ['unrolled', N('Attributes not rolled')],
+  ['unupgraded', N('Not upgraded')]];
 function seInventory(v) {
   const g = seShip(v), ro = v.read_only;
   // by default the items that can still go into the selected config: equipped nowhere, or only in the ship's other config (shown with a badge)
-  const pool = SE.invEquipped ? v.inventory : v.inventory.filter(seIsUsable);
-  const equipOp = (id, config) => ({ operation: 'equip_many', items: [id], ship: g.id, config: config || +SE.config });
+  const basePool = SE.invEquipped ? v.inventory : v.inventory.filter(seIsUsable);
+  const compat = e => seAdaptKind(e, g.lootId);
+  const pool = basePool.filter(e => SE.invFilter === 'compat' ? !compat(e) : SE.invFilter === 'incompat' ? !!compat(e)
+    : SE.invFilter === 'unrolled' ? !!(e.rng && !(e.rng.attribute && e.rng.attribute.length))
+      : SE.invFilter === 'unupgraded' ? !!(e.maximum && !e.upgrade) : true);
+  const equipOp = (id, config, adapt) => ({ operation: 'equip_many', items: [id], ship: g.id, config: config || +SE.config, ...(adapt ? { adapt: true } : {}) });
   const kinds = [...new Set(pool.map(e => e.slot))];
   if (SE.invKind !== 'all' && !kinds.includes(SE.invKind)) SE.invKind = 'all';
   const q = SE.search.toLowerCase();
@@ -961,13 +1264,17 @@ function seInventory(v) {
   const tile = es => {
     const e = es[0], ids = es.map(x => x.id), n = ids.filter(i => SE.sel.has(i)).length, where = seWhere(e);
     const can = e.targets.length > 0, usable = can && seIsUsable(e), here = e.ship === g.id && e.configs.includes(String(SE.config));
-    const other = String(3 - SE.config), both = e.ship === g.id && e.configs.length > 1;
-    return seItemButton({ class: 'se-inv-item' + (n ? ' picked' : '') + (seIsEquipped(e) ? ' fitted' : ''), type: 'button',
-      title: usable && !SE.selMode ? T('Right-click: equip on config {0}', SE.config) : where || undefined,
+    const other = String(3 - SE.config), both = e.ship === g.id && e.configs.length > 1, ak = usable ? seAdaptKind(e, g.lootId) : null;
+    const equip = (config) => seAskAdapt([e], g).then(ok => ok && seApply(equipOp(e.id, config, !!ak)));
+    return seItemButton({ class: 'se-inv-item' + (n ? ' picked' : '') + (seIsEquipped(e) ? ' fitted' : '') + (ak ? ' incompat' : ''), type: 'button',
+      draggable: !ro, ondragstart: ev => seDragStart(ev, e.id, null), ondragend: seDragEnd,
+      title: usable && !SE.selMode ? T('Right-click: equip on config {0}', SE.config)
+        + (ak === 'module' ? ' — ' + T('{0} is added to the module’s ships.', itemName(g.lootId))
+          : ak === 'qfc' ? ' — ' + T('The core is bound to {0}.', itemName(g.lootId)) : '') : where || undefined,
       onclick: ev => { if (ro) return; if (SE.selMode) return seSelToggle(ids); popMenu(ev.currentTarget, [
-        usable ? { label: T('Equip on {0} · config {1}', itemName(g.lootId), SE.config), ic: 'download', fn: () => seApply(equipOp(e.id)) } : null,
+        usable ? { label: T('Equip on {0} · config {1}', itemName(g.lootId), SE.config) + (ak ? ' (' + T('adapt') + ')' : ''), ic: 'download', fn: () => equip() } : null,
         can && !both && (!e.ship || e.ship === g.id) ? { label: T('Equip on both configs'), ic: 'download',
-          fn: () => seApply(...['1', '2'].filter(c => !e.configs.includes(c)).map(c => equipOp(e.id, +c))) } : null,
+          fn: () => seAskAdapt([e], g).then(ok => ok && seApply(...['1', '2'].filter(c => !e.configs.includes(c)).map(c => equipOp(e.id, +c, !!ak)))) } : null,
         here ? { label: T('Unequip from config {0}', SE.config), ic: 'upload', fn: () => seApply({ operation: 'unequip_many', items: [e.id], ship: g.id, config: +SE.config }) } : null,
         e.ship === g.id && e.configs.includes(other) && !here ? { label: T('Unequip from config {0}', other), ic: 'upload',
           fn: () => seApply({ operation: 'unequip_many', items: [e.id], ship: g.id, config: +other }) } : null,
@@ -983,7 +1290,7 @@ function seInventory(v) {
       // right-click: equip one of them on the selected config (in selection mode: deselect one)
       oncontextmenu: ev => { if (ro) return; ev.preventDefault();
         if (SE.selMode) { if (n) { SE.sel.delete(ids.find(i => SE.sel.has(i))); seRender(); } return; }
-        const x = es.find(seIsUsable); if (can && x) seApply(equipOp(x.id)); } },
+        const x = es.find(seIsUsable); if (can && x) seAskAdapt([x], g).then(ok => ok && seApply(equipOp(x.id, undefined, !!seAdaptKind(x, g.lootId)))); } },
     e, itemIcon(e.lootId, 54), ...lvlBadge(e),
     es.length > 1 ? h('span', { class: 'se-qty' }, (n && n < es.length ? n + '/' : '') + '×' + es.length) : null,
     n ? h('span', { class: 'se-tick' }, icon('check')) : null,
@@ -1006,13 +1313,16 @@ function seInventory(v) {
     h('div', { class: 'row wrap', style: { gap: '16px', marginTop: '10px' } },
       toggle(SE.invGroup, T('Group identical items'), x => { SE.invGroup = x; }),
       toggle(SE.invEquipped, T('Also show equipped items'), x => { SE.invEquipped = x; }),
+      h('div', { class: 'seg', style: { flexWrap: 'wrap' } }, SE_INV_FILTER.map(([k, t]) => h('button', { class: SE.invFilter === k ? 'on info' : '',
+        type: 'button', onclick: () => { SE.invFilter = k; seRender(); } }, T(t)))),
       h('span', { class: 'small muted' }, T('{0} items · {1} kinds', fmtN(entries.length), new Set(entries.map(e => e.lootId)).size)),
       SE.selMode && shown.length ? h('span', { class: 'row', style: { gap: '6px' } },
         btn(T('Select all shown'), () => { shown.forEach(i => SE.sel.add(i)); seRender(); }, 'sm ghost'),
         btn(T('Invert'), () => { shown.forEach(i => SE.sel.has(i) ? SE.sel.delete(i) : SE.sel.add(i)); seRender(); }, 'sm ghost')) : null),
     kinds.length > 1 ? h('div', { class: 'seg', style: { marginTop: '12px', flexWrap: 'wrap' } }, ['all', ...kinds].map(t => h('button', { class: t === SE.invKind ? 'on info' : '',
       onclick: () => { SE.invKind = t; seRender(); } }, t === 'all' ? T('All') : t === 'design' ? T('Drone designs') : t === 'visual' ? T('Drone looks') : slotName(t)))) : null),
-    entries.length ? h('div', { class: 'card se-card' }, h('div', { class: 'se-inv' + (SE.selMode ? ' selecting' : '') }, groups.map(tile)))
+    entries.length ? h('div', { class: 'card se-card', ondragover: ev => { if (SE.drag?.place) { ev.preventDefault(); ev.currentTarget.classList.add('drop'); } },
+      ondragleave: seDragLeave, ondrop: seDropInventory }, h('div', { class: 'se-inv' + (SE.selMode ? ' selecting' : '') }, groups.map(tile)))
       : h('div', { class: 'card empty' }, icon('box'), h('div', null, pool.length ? T('No items match the search.') : T('Inventory is empty: everything is equipped.'))));
 }
 
@@ -1027,7 +1337,8 @@ function seAmmo(v) {
   const full = h('input', { type: 'checkbox', checked: SE.ammoFilled, onchange: e => { SE.ammoFilled = e.target.checked; seRender(); } });
   return h('div', { class: 'stack' },
     h('div', { class: 'card se-card row wrap', style: { gap: '14px' } }, h('label', { class: 'row small' }, h('span', { class: 'switch' }, full, h('span')), T("Show only what's in stock")),
-      h('span', { class: 'spacer' }), h('span', { class: 'small muted' }, T('{0} types in total, {1} in stock.', v.ammunition.length, v.ammunition.filter(c => c[1]).length))),
+      h('span', { class: 'spacer' }), h('span', { class: 'small muted' }, T('{0} types in total, {1} in stock.', v.ammunition.length, v.ammunition.filter(c => c[1]).length)),
+      ro ? null : btn(T('Same amount for all…'), () => bulkSet(v.ammunition), 'sm ghost', 'edit')),
     ...SE_AMMO.filter(([k]) => groups[k]).map(([k, name]) => seCard(null, null,
       h('div', { class: 'row between', style: { marginBottom: '12px' } }, h('h2', { style: { margin: 0 } }, icon('ammo'), T(name)),
         ro ? null : btn(T('Same amount for all…'), () => bulkSet(groups[k]), 'sm ghost', 'edit')),
@@ -1039,13 +1350,21 @@ function seResources(v) {
   const ore = ([t, l, n]) => h('div', { class: 'se-pocket' + (n ? '' : ' zero') }, itemIcon(l, 44), h('div', { class: 'grow', style: { minWidth: 0 } },
     h('div', { class: 'se-pocket-name' }, itemName(l)), numberBox(n, x => seApply({ operation: 'ore', counts: { [t]: x } }), { max: 1e9, cls: 'wide' })));
   const sources = v.sources.filter(([l]) => !q || l.includes(q) || itemName(l).toLowerCase().includes(q));
+  const bulk = async (entries, key) => {
+    const s = await promptBox(T('Same amount for all'), T('Quantity'), '100000');
+    if (s == null) return;
+    const n = Math.max(0, Math.round(+s) || 0);
+    seApply({ operation: key, counts: Object.fromEntries(entries.map(x => [x[0], n])) });
+  };
   return h('div', { class: 'stack' },
-    seCard(null, null, h('div', { class: 'row between', style: { marginBottom: '12px' } }, h('h2', { style: { margin: 0 } }, icon('gem'), T('Ores')),
-      h('span', { class: 'pill' }, icon('box'), T('Cargo'), ' ', h('b', null, fmtN(d.cargo) + ' / ' + fmtN(d.cargo_max)))),
+    seCard(null, null, h('div', { class: 'row wrap between', style: { gap: '10px', marginBottom: '12px' } }, h('h2', { style: { margin: 0 } }, icon('gem'), T('Ores')),
+      h('div', { class: 'row', style: { gap: '8px' } }, h('span', { class: 'pill' }, icon('box'), T('Cargo'), ' ', h('b', null, fmtN(d.cargo) + ' / ' + fmtN(d.cargo_max))),
+        ro ? null : btn(T('Same amount for all…'), () => bulk(v.ores, 'ore'), 'sm ghost', 'edit'))),
     h('div', { class: 'se-pockets' }, v.ores.map(ore))),
     seCard(null, null, h('div', { class: 'row wrap between', style: { gap: '10px', marginBottom: '12px' } }, h('h2', { style: { margin: 0 } }, icon('gift'), T('Collectibles and other resources')),
       h('div', { class: 'row', style: { gap: '8px' } }, h('input', { class: 'input game-search', placeholder: T('Search…'), value: SE.resourceSearch,
         oninput: e => seSearch(e, v => { SE.resourceSearch = v; }) }),
+      ro ? null : btn(T('Same amount for all…'), () => bulk(sources, 'source'), 'sm ghost', 'edit'),
       ro ? null : btn(T('Add resource'), () => seCatalog({ multiplier: 'source', title: T('Resources') }), 'primary sm', 'plus'))),
     sources.length ? h('div', { class: 'se-pockets' }, sources.map(([l, n]) => h('div', { class: 'se-pocket' }, itemIcon(l, 44), h('div', { class: 'grow', style: { minWidth: 0 } },
       h('div', { class: 'se-pocket-name', title: l }, itemName(l)), h('div', { class: 'row', style: { gap: '4px' } }, numberBox(n, x => seApply({ operation: 'source', counts: { [l]: x } }), { max: 1e12, cls: 'wide' }),
@@ -1061,10 +1380,122 @@ function seBoosters(v) {
     return h('div', { class: 'se-boost' }, itemIcon(l, 48), h('div', { class: 'grow', style: { minWidth: 0 } }, h('b', null, itemName(l)), h('div', { class: 'small muted' }, T('{0} left', fmtDur(sec)))),
       h('label', { class: 'row small' }, hour, T('hours')), ro ? null : btn('', () => seApply({ operation: 'booster', durations: { [l]: 0 } }), 'ghost sm icon', 'x', { title: T('Remove') }));
   };
+  const bulkSet = async () => {
+    const s = await promptBox(T('Same time for all'), T('Hours'), '24');
+    if (s == null) return;
+    const sec = Math.max(0, Math.round((+s || 0) * 3600));
+    seApply({ operation: 'booster', durations: Object.fromEntries(v.boosters.map(([l]) => [l, sec])) });
+  };
   return h('div', { class: 'stack' },
     h('div', { class: 'card se-card row wrap', style: { gap: '10px' } }, h('span', { class: 'small muted grow' }, T('A booster granted from the editor works like one dropped by an alien: it only runs while the game is on.')),
+      ro || !v.boosters.length ? null : btn(T('Same time for all…'), bulkSet, 'sm ghost', 'edit'),
       ro ? null : btn(T('Add booster'), () => seCatalog({ multiplier: 'booster', title: T('Boosters') }), 'primary sm', 'plus')),
     v.boosters.length ? h('div', { class: 'card se-card se-boosts' }, v.boosters.map(row)) : h('div', { class: 'card empty' }, icon('zap'), h('div', null, T('No active boosters.'))));
+}
+
+// named ship setups (save_editor.op_loadout): save the selected ship's current setup, apply a preset here, or delete it. They are kept in
+// the save, so they travel with it and its backups; the same item is reused when it is free or on this ship, otherwise a copy is made.
+function seLoadouts(v, g) {
+  const list = v.loadouts || [], shipName = itemName(g.lootId), name = h('input', { class: 'input', maxlength: 40, placeholder: T('Preset name') });
+  const apply = async lo => {
+    if (!await confirmBox(T('Apply "{0}"?', lo.name), T('The setup is written onto {0}: its configs, drones and P.E.T. equipment are replaced. Free items are reused; items on another ship are copied. Unstable modules and QFCs are adapted to this ship.', shipName), { ok: T('Apply') })) return;
+    m.close();
+    seApply({ operation: 'loadout', action: 'apply', id: lo.id, ship: g.id, adapt: true });
+  };
+  const m = modal({ title: T('Loadouts'), wide: true, sub: T('Named setups saved in this save. They are written into the draft until Save.'),
+    body: [h('div', { class: 'row wrap', style: { gap: '8px', marginBottom: '12px' } }, field(T('Save {0} as a preset', shipName), name),
+      btn(T('Save preset'), () => {
+        const n = name.value.trim(); if (!n) return toast(T('A name is needed.'), 'err');
+        m.close(); seApply({ operation: 'loadout', action: 'save', ship: g.id, name: n });
+      }, 'primary', 'save')),
+      list.length ? h('div', { class: 'se-loadouts' }, list.map(lo => h('div', { class: 'se-loadout' },
+        h('div', { class: 'grow', style: { minWidth: 0 } }, h('b', null, lo.name),
+          h('div', { class: 'small muted' }, itemName(lo.ship) + ' · ' + fmtWhen(new Date((lo.saved || 0) * 1000).toISOString()))),
+        btn(T('Apply here'), () => apply(lo), 'sm primary', 'check'),
+        btn('', async () => await confirmBox(T('Delete "{0}"?', lo.name), T('The preset is removed from the save (the draft until Save).'), { ok: T('Delete'), danger: true })
+          && seApply({ operation: 'loadout', action: 'delete', id: lo.id }), 'ghost sm icon', 'trash', { title: T('Delete') }))))
+        : h('div', { class: 'empty' }, icon('layers'), h('div', null, T('No presets yet.')))],
+    foot: [btn(T('Close'), () => m.close(), 'ghost')] });
+}
+
+// Skylab (the pilot's station): modules, storage, robots and transport (save_editor.op_skylab). Unlike the in-game Skylab page, the editor
+// writes the state directly: no costs or waiting times, and the draft can still be discarded. Modules can be edited one by one or several at once.
+function seSkylab(v) {
+  const s = v.skylab, ro = v.read_only;
+  for (const id of [...SE.skSel]) if (!s.modules.some(m => m.id === id)) SE.skSel.delete(id);
+  const sel = s.modules.map(m => m.id).filter(id => SE.skSel.has(id));
+  const op = mods => seApply({ operation: 'skylab', modules: mods });
+  const many = (ids, x) => op(Object.fromEntries(ids.map(id => [id, x])));
+  const setLevel = async ids => {
+    const t = await promptBox(ids.length > 1 ? T('Level for {0} modules', ids.length) : T('Module level'), T('Level'), '20');
+    if (t == null) return;
+    const n = Math.max(0, Math.round(+t) || 0);
+    op(Object.fromEntries(ids.map(id => { const m = s.modules.find(x => x.id === id); return [id, { level: m ? Math.min(n, m.maximum) : n }]; })));
+  };
+  const icon_ = id => SK_ORE[id] ? itemIcon('resource_ore_' + SK_ORE[id], 40) : h('span', { class: 'se-sky-icon' }, icon('lab'));
+  const card = m => {
+    const id = m.id, on = SE.skSel.has(id), w = m.warnings || [];
+    const lv = h('b', { class: 'se-lv-value sm' }, m.level);
+    return h('div', { class: 'card se-sky-module' + (on ? ' picked' : '') + (m.level ? '' : ' off') + (w.length ? ' warn' : '') },
+      h('div', { class: 'se-sky-head' },
+        h('input', { type: 'checkbox', checked: on, disabled: ro, title: T('Select for the actions below'),
+          onchange: () => { on ? SE.skSel.delete(id) : SE.skSel.add(id); seRender(); } }),
+        icon_(id),
+        h('div', { class: 'grow', style: { minWidth: 0 } }, h('b', null, skModuleName(id)),
+          h('div', { class: 'small muted' }, T('Level {0} / {1}', m.level, m.maximum) + (m.remaining != null ? ' · ' + T('upgrading: {0} left', fmtDur(m.remaining)) : ''))),
+        m.level ? badge(m.enabled ? T('Running') : T('Off'), m.enabled ? 'ok' : 'warn') : badge(T('Not built'), '')),
+      h('div', { class: 'se-sky-row' },
+        slider({ min: 0, max: m.maximum, value: m.level, disabled: ro, oninput: e => { lv.textContent = e.target.value; },
+          onchange: e => +e.target.value !== m.level && op({ [id]: { level: +e.target.value } }) }), lv,
+        m.toggleable && m.level ? h('label', { class: 'switch', title: m.enabled ? T('Switch off') : T('Switch on') },
+          h('input', { type: 'checkbox', checked: m.enabled, disabled: ro, onchange: e => op({ [id]: { enabled: e.target.checked } }) }), h('span')) : null,
+        m.remaining != null ? btn(T('Cancel upgrade'), () => op({ [id]: { cancel: true } }), 'sm ghost', 'x', { disabled: ro }) : null),
+      h('div', { class: 'row wrap', style: { gap: '6px' } }, m.production ? badge(T('{0} / h', fmtN(m.production)), '') : null,
+        m.energy ? badge(T('{0} energy', fmtN(m.energy)), 'orange') : null,
+        m.efficiency ? badge(T('efficiency {0}%', m.efficiency), '') : null,
+        w.includes('base') ? badge(T('Above the base module'), 'warn') : null,
+        w.includes('xeno') ? badge(T('Above the Xeno module'), 'warn') : null,
+        w.includes('energy') ? badge(T('Not enough energy'), 'err') : null));
+  };
+  const wn = s.warnings || {}, broke = [];
+  if (wn.base) broke.push(T('A module is above the base module.'));
+  if (wn.xeno) broke.push(T('The Promerium refinery is above the Xeno module.'));
+  if (wn.energy) broke.push(T('The running modules use more energy than the solar module gives.'));
+  const warn = broke.length ? h('div', { class: 'alert warning' }, icon('alert'), h('div', { class: 'grow' },
+    h('b', null, T('The game would refuse this station')), h('div', null, broke.join(' '))),
+    btn(T('Fix automatically'), () => seApply({ operation: 'skylab', fix: true }), 'sm primary', 'wrench',
+      { title: T('Raises the base and Xeno modules and the solar module; switches modules off only if energy is still short.') })) : null;
+  const maxAll = async () => {
+    if (!await confirmBox(T('Every station module to its highest level?'), T('Written straight into the draft: the game’s costs and waiting times do not apply. Discard undoes it.'), { ok: T('Set the highest level') })) return;
+    op(Object.fromEntries(s.modules.map(m => [m.id, { level: m.maximum }])));
+  };
+  const storage = s.ores.map(([id, n, cap, name]) => h('div', { class: 'se-pocket' + (n ? '' : ' zero') }, itemIcon('resource_ore_' + name.toLowerCase(), 40),
+    h('div', { class: 'grow', style: { minWidth: 0 } }, h('div', { class: 'se-pocket-name' }, oreName(name)),
+      h('div', { class: 'row between small muted' }, h('span', null, T('Capacity {0}', fmtN(cap))), h('span', null, fmtN(n)))),
+    numberBox(n, x => seApply({ operation: 'skylab', storage: { [id]: x } }), { max: 1e12, cls: 'wide' })));
+  const robots = Object.entries(s.robots || {}).filter(([, r]) => r.active || r.stored);
+  return h('div', { class: 'stack' },
+    seCard(T('Station modules'), 'lab', h('p', { class: 'desc' }, T('The Skylab of this pilot. The editor writes levels and storage directly (no cost, no waiting); changes stay in the draft until Save.')),
+      warn,
+      h('div', { class: 'row wrap', style: { gap: '8px' } },
+        h('span', { class: 'pill' + (s.energy.used > s.energy.solar ? ' err' : '') }, T('Energy'), ' ', h('b', null, fmtN(s.energy.used) + ' / ' + fmtN(s.energy.solar))),
+        h('span', { class: 'small muted' }, T('{0} modules', s.modules.length)),
+        h('span', { class: 'spacer' }),
+        ro ? null : btn(T('Select all'), () => { s.modules.forEach(m => SE.skSel.add(m.id)); seRender(); }, 'sm ghost', 'check'),
+        ro ? null : btn(T('All to max…'), maxAll, 'sm', 'zap', { title: T('Every module to its highest level at once.') }))),
+    sel.length ? h('div', { class: 'card se-sky-sel' }, h('b', null, T('{0} modules selected', sel.length)),
+      btn(T('Set level…'), () => setLevel(sel), 'sm', 'edit', { disabled: ro }),
+      btn(T('Switch on'), () => many(sel, { enabled: true }), 'sm ghost', { disabled: ro }),
+      btn(T('Switch off'), () => many(sel, { enabled: false }), 'sm ghost', { disabled: ro }),
+      btn(T('Clear selection'), () => { SE.skSel.clear(); seRender(); }, 'sm ghost', 'x')) : null,
+    h('div', { class: 'se-sky-grid' }, s.modules.map(card)),
+    seCard(T('Storage'), 'gem', h('div', { class: 'se-pockets' }, storage)),
+    seCard(T('Robots and transport'), 'cpu',
+      robots.length ? h('div', { class: 'kv' }, robots.map(([id, r]) => h('div', null, skModuleName(id),
+        h('b', null, T('{0} active', r.active) + (r.stored ? ' · ' + T('{0} in storage', r.stored) : ''))))) : null,
+      s.transport ? h('div', { class: 'small muted', style: { marginTop: robots.length ? '8px' : 0 } },
+        T('Transport under way: {0} left, {1} ores.', fmtDur(s.transport.remaining), fmtN(s.transport.cargo)))
+        : h('div', { class: 'small muted' }, T('No transport under way.'))));
 }
 
 function seMaintenance(v) {
@@ -1092,7 +1523,7 @@ function seMaintenance(v) {
 }
 
 const SE_RENDER = { pilot: sePilot, hangar: seHangar, drones: seDrones, pet: sePet, inventory: seInventory, ammunition: seAmmo, sources: seResources,
-  boosters: seBoosters, maintenance: seMaintenance, stats: seStats };
+  boosters: seBoosters, skylab: seSkylab, maintenance: seMaintenance, stats: seStats };
 
 // Statistics (save_editor.stats; editable since 2026-11-26: save_editor.op_stats): rank points and their parts, kills, deaths, gates and
 // their times, best results of the modes. The values computed from elsewhere (EP, honor, level, alien and player points) are shown, their
@@ -1165,30 +1596,73 @@ function seChanges() {
   const f = SE.v.diff, ro = SE.v.read_only;
   const value = (k, x) => x == null ? '—' : k === 'company' ? COMPANY_TAG[x] || x : k === 'active_ship' ? itemName(x) : k === 'premium' ? (x ? T('On') : T('Off'))
     : typeof x === 'number' ? fmtN(x) : String(x);
-  const section = (title, ...contents) => contents.flat().filter(Boolean).length ? h('div', { class: 'se-diff' }, h('div', { class: 'lbl' }, title), ...contents) : null;
-  const items = (o, cls) => Object.keys(o).length ? h('div', { class: 'se-diff-items' }, Object.entries(o).map(([l, n]) => h('div', { class: 'se-diff-item ' + cls },
-    itemIcon(l, 32), h('span', null, itemName(l)), h('b', null, (cls === 'added' ? '+' : '−') + fmtN(n))))) : null;
-  const m = modal({ title: T('Unsaved changes'), sub: T('Pressing Save writes these to the save; its previous state is kept as a "Before restore" backup.'), wide: true,
-    body: [
-      section(T('Values'), f.fields.map(([k, a, b]) => h('div', { class: 'se-diff-field' }, h('span', null, T(SE_FIELD[k] || k)), h('s', null, value(k, a)), icon('arrowR'), h('b', null, value(k, b))))),
-      section(T('Added items'), items(f.added, 'added')),
-      section(T('Removed items'), items(f.leaving, 'removed')),
-      section(T('Amounts'), f.counts.map(([l, a, b]) => h('div', { class: 'se-diff-field' }, h('span', { class: 'row', style: { gap: '8px' } }, itemIcon(l, 26), itemName(l)), h('s', null, fmtN(a)), icon('arrowR'), h('b', null, fmtN(b))))),
-      section(T('Boosters'), f.boosters.length ? h('div', { class: 'small' }, f.boosters.map(itemName).join(', ')) : null),
-      section(T('Levels'), f.levels.length ? h('div', { class: 'small' }, [...new Set(f.levels)].map(l => l === 'pet' ? 'P.E.T.' : itemName(l)).join(', ')) : null),
-      section(T('Equipment'), f.hardware ? h('div', { class: 'small' }, T('{0} items changed place (equipped, unequipped or moved).', f.hardware)) : null),
-      !f.number ? h('div', { class: 'empty' }, T('No changes.')) : null],
+  const fieldTab = k => ({ name: 'pilot', company: 'pilot', level: 'pilot', ep: 'pilot', credits: 'pilot', uridium: 'pilot', honor: 'pilot', premium: 'pilot',
+    active_ship: 'hangar', map: 'maintenance', hp: 'maintenance', stats: 'stats', skylab: 'skylab', loadout: 'hangar' }[k] || 'pilot');
+  const lootTab = l => !l ? 'inventory' : l.startsWith('resource_ore_') ? 'sources' : l.startsWith('booster_') ? 'boosters'
+    : l.startsWith('ammunition_') ? 'ammunition' : l.startsWith('resource_') ? 'sources'
+      : l.startsWith('equipment_petgear_') || l.startsWith('equipment_aiprotocol_') || l.startsWith('pet_') ? 'pet'
+        : l.startsWith('drone_') ? 'drones' : l.startsWith('ship_') || l.startsWith('equipment_shipupgrade_') || l.startsWith('equipment_core_')
+          || l.startsWith('equipment_cannon') || l.startsWith('equipment_drive') || l.startsWith('equipment_lens_') ? 'hangar' : 'inventory';
+  const groups = new Map(), add = (tab, el) => { if (!groups.has(tab)) groups.set(tab, []); groups.get(tab).push(el); };
+  for (const [k, a, b] of f.fields) add(fieldTab(k), h('div', { class: 'se-diff-field' }, h('span', null, T(SE_FIELD[k] || k)), h('s', null, value(k, a)),
+    icon('arrowR'), h('b', null, value(k, b))));
+  for (const [l, n] of Object.entries(f.added)) add(lootTab(l), h('div', { class: 'se-diff-item added' }, itemIcon(l, 32), h('span', null, itemName(l)), h('b', null, '+' + fmtN(n))));
+  for (const [l, n] of Object.entries(f.leaving)) add(lootTab(l), h('div', { class: 'se-diff-item removed' }, itemIcon(l, 32), h('span', null, itemName(l)), h('b', null, '−' + fmtN(n))));
+  for (const [l, a, b] of f.counts) add(lootTab(l), h('div', { class: 'se-diff-field' }, h('span', { class: 'row', style: { gap: '8px' } }, itemIcon(l, 26), itemName(l)),
+    h('s', null, fmtN(a)), icon('arrowR'), h('b', null, fmtN(b))));
+  for (const l of f.boosters) add('boosters', h('div', { class: 'se-diff-field' }, h('span', { class: 'row', style: { gap: '8px' } }, itemIcon(l, 26), itemName(l))));
+  for (const l of new Set(f.levels)) add(l === 'pet' ? 'pet' : lootTab(l), h('div', { class: 'se-diff-field' }, h('span', { class: 'row', style: { gap: '8px' } },
+    l === 'pet' ? null : itemIcon(l, 26), l === 'pet' ? 'P.E.T.' : itemName(l))));
+  if (f.hardware) add('hangar', h('div', { class: 'small' }, T('{0} items changed place (equipped, unequipped or moved).', f.hardware)));
+  const ORDER = ['pilot', 'hangar', 'drones', 'pet', 'inventory', 'ammunition', 'sources', 'boosters', 'skylab', 'maintenance', 'stats'];
+  const label = t => T((SE_TABS.find(s => s[0] === t) || [null, t])[1]);
+  const go = tab => { m.close(); SE.tab = tab; $('#content').scrollTop = 0; seRender(); };
+  const sections = [...ORDER, ...groups.keys()].filter((t, i, a) => a.indexOf(t) === i && groups.has(t))
+    .map(t => h('div', { class: 'se-diff' }, h('div', { class: 'row between' }, h('div', { class: 'lbl' }, label(t)),
+      btn(T('Open'), () => go(t), 'sm ghost', 'arrowR')), ...groups.get(t)));
+  const m = modal({ title: T('Unsaved changes'), sub: T('Grouped by tab; "Open" takes you there. Save writes these to the save; its previous state is kept as a "Before restore" backup.'), wide: true,
+    body: [...sections, !f.number ? h('div', { class: 'empty' }, T('No changes.')) : null],
     foot: [btn(T('Close'), () => m.close(), 'ghost'), ro ? null : btn(T('Cancel'), () => { m.close(); seCancel(); }, 'danger', 'undo', { disabled: !f.number }),
       ro ? null : btn(T('Save'), () => { m.close(); seSave(); }, 'primary', 'save', { disabled: !f.number })] });
 }
 
+// Ctrl/Cmd+S saves the draft, Ctrl/Cmd+Z / Ctrl/Cmd+Y (or Ctrl+Shift+Z) step through the draft history
+document.addEventListener('keydown', e => {
+  if (!(e.ctrlKey || e.metaKey) || S.page !== 'saves' || !SE.slot || !SE.v || SE.v.read_only || $('#modal-root')?.childElementCount) return;
+  const k = String(e.key).toLowerCase();
+  if (k !== 's' && k !== 'z' && k !== 'y' && k !== 'k') return;
+  const ae = document.activeElement;
+  if ((k === 'z' || k === 'y') && ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) return;    // the field's own text undo
+  e.preventDefault();
+  if (k === 's') { if (SE.v.diff?.number) seSave(); else toast(T('No changes to save.'), 'info'); }
+  else if (k === 'k') seGlobalSearch();
+  else if (k === 'z' && e.shiftKey) seRedo();
+  else if (k === 'z') seUndo();
+  else seRedo();
+});
+
+async function seUndo() {
+  if (!SE.v || SE.v.read_only || SE.busy || !SE.v.undo) return;
+  SE.busy = true; document.body.classList.add('se-busy');
+  const v = await act(() => api('/api/editor/undo', { id: SE.slot }));
+  SE.busy = false; document.body.classList.remove('se-busy');
+  if (v && SE.slot) { SE.v = v; seRender(); toast(T('Undone.'), 'info'); }
+}
+async function seRedo() {
+  if (!SE.v || SE.v.read_only || SE.busy || !SE.v.redo) return;
+  SE.busy = true; document.body.classList.add('se-busy');
+  const v = await act(() => api('/api/editor/redo', { id: SE.slot }));
+  SE.busy = false; document.body.classList.remove('se-busy');
+  if (v && SE.slot) { SE.v = v; seRender(); toast(T('Redone.'), 'info'); }
+}
+
 async function seSave() {
   const r = await act(() => api('/api/editor/save', { id: SE.slot }), T('Saved. The previous state was backed up.'));
-  if (r && SE.slot) { SE.v = null; renderEditor(); }
+  if (r && SE.slot) { SE.skSel.clear(); SE.v = null; renderEditor(); }
 }
 async function seCancel() {
   const n = SE.v?.diff?.number || 0;
   if (!await confirmBox(T('Discard the changes?'), T('The {0} changes in the draft are deleted; the save stays as it is.', n), { ok: T('Discard'), danger: true })) return;
   const r = await act(() => api('/api/editor/discard', { id: SE.slot }), T('Changes discarded.'));
-  if (r && SE.slot) { SE.v = null; renderEditor(); }
+  if (r && SE.slot) { SE.skSel.clear(); SE.v = null; renderEditor(); }
 }

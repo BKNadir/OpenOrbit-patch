@@ -445,6 +445,8 @@ class Session:
         self.gm = GMC.Console(self, log)   # GM console (if enabled in the panel)
         self.hint = IP.Hints(self.profile, log)   # hints for new players (once; the panel's 'hints' setting)
         self.windows = PAY.Windows()      # the windows opened last: the payment button's product (payment.py)
+        self.payment_guard = None         # when a payment-related window was last opened at the last payment request (repeats are retries)
+        self.payment_at = 0.0             # when the last payment request was handled
         self.extra = EXE.ExtraEvents(self.profile, self.shop, self.event_gates, log)   # events of Ö3 (Chromin Rush ...)
         if self.extra.fiesta:
             self.extra.fiesta.change_map = self.change_map
@@ -1448,13 +1450,20 @@ class Session:
                     CO.LOCAL_PLAYERS.pop(y.token, None)
 
     def payment_click(self):
-        """The client's payment button (payment.Listener: connected to 127.0.0.1:443): the shop opens at Extras, the product is written on screen."""
+        """The client's payment button (payment.Listener: connected to 127.0.0.1:443): the shop opens at Extras, the product is written on screen.
+        The embedded browser (and BestHTTP) retries a payment URL whose TLS connection was closed, about once a minute for many minutes: those
+        repeats carry no new payment-related window, so opening the shop on each of them made it appear by itself (user report 2026-12-02)."""
         msg = self.windows.offline()
         if msg:                                       # coupon code or image upload: the shop does not open
             log('   443: non-payment request -> %s' % msg)
             with self.packet_lock:
                 self.send([GALAXY.screen(msg)], '443: ekran metni')
             return
+        now, activity = time.time(), self.windows.related()
+        if self.payment_guard is not None and activity <= self.payment_guard and now - self.payment_at <= PAY.RETRY_GUARD_SEC:
+            log('   payment button: retry of the same request (no new window); the shop is not opened again')
+            return
+        self.payment_guard, self.payment_at = activity, now
         # The top-right cart ('shop') also calls the payment page, then opens the shop itself (OnClickMenuBtn -> 'new_shop'). Opening it once
         # more through the 'shop' item lit that icon for good (also with the original 1.1.116 client; user 2026-11-04): wait for the client's
         # own opening first and redirect only if it does not come.

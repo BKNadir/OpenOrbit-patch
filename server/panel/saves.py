@@ -26,6 +26,7 @@ from lang import t as _  # noqa: E402
 
 COMPANIES = {1: 'MMO', 2: 'EIC', 3: 'VRU'}
 BEFORE_COUNT = 5
+HISTORY_MAX = 30                 # the editor's undo steps (draft snapshots kept in memory)
 ZIP_MEMBER_MAX = 256 * 1024 * 1024          # import: a larger file in the zip is not read (a zip bomb would fill the memory)
 KINDS = ('auto', 'manual', 'before')
 KIND_NAMES = {'auto': 'Automatic', 'manual': 'Manual', 'before': 'Before restore'}
@@ -66,6 +67,28 @@ def _write_json(path, d, indent=1):
         fh.flush()
         os.fsync(fh.fileno())                 # on disk before the rename: a power cut must not leave an empty save file
     os.replace(tmp, path)
+
+
+def _read_bytes(path):
+    with open(path, 'rb') as fh:
+        return fh.read()
+
+
+def _write_bytes_atomic(path, data):
+    """A draft snapshot written back (editor undo/redo): on disk before the rename, like _write_json."""
+    tmp = path + '.tmp'
+    with open(tmp, 'wb') as fh:
+        fh.write(data)
+        fh.flush()
+        os.fsync(fh.fileno())
+    for k in range(6):                         # a virus scanner or the game server can lock it for a moment
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if k == 5:
+                raise
+            time.sleep(0.05 * (k + 1))
 
 
 def _copy_atomic(src, dst):
@@ -153,6 +176,7 @@ class Saves:
         self.lock = threading.RLock()
         self.in_use = lambda slot: False           # the panel binds: is an open game server using the slot
         self._cache = {}                           # path -> (mtime, size, summary)
+        self.history = {}                          # slot -> {'undo': [draft bytes], 'redo': [...]} (the editor's Ctrl+Z / Ctrl+Y)
 
     # ------------------------------------------------------------ paths
     def dir(self, slot):
@@ -574,6 +598,9 @@ class Saves:
             c = self._cache[('levels', p)] = (mt, lv if isinstance(lv, list) else None)
         return c[1]
 
+    def _hist(self, slot):
+        return self.history.setdefault(slot, {'undo': [], 'redo': []})
+
     def editor_open(self, slot):
         """The editor's view: the draft if there is one (with its difference from the main save), otherwise the profile. If the save is in the game the
         profile is shown read-only (the server overwrites it every 10 seconds)."""
@@ -581,16 +608,20 @@ class Saves:
             raise SaveError(_('Save not found.'))
         env = self._world_env(slot)
         if self.in_use(slot):
-            return dict(self.run_tool('read', self.profile(slot), tool='save_editor.py', env=env), read_only=True, discarded=False)
+            return dict(self.run_tool('read', self.profile(slot), tool='save_editor.py', env=env), read_only=True, discarded=False, undo=0, redo=0)
         with self.lock:
             stale = os.path.isfile(self.draft(slot)) and not self._draft_valid(slot)
             if stale:
                 self.editor_discard(slot)
             if self._draft_valid(slot):
+                if slot not in self.history:                 # a draft from an earlier panel run: undo can go back to the profile
+                    self.history[slot] = {'undo': [_read_bytes(self.profile(slot))], 'redo': []}
                 v = self.run_tool('read', self.draft(slot), self.profile(slot), tool='save_editor.py', env=env)
             else:
+                self.history.pop(slot, None)
                 v = self.run_tool('read', self.profile(slot), tool='save_editor.py', env=env)
-        return dict(v, read_only=False, discarded=stale)
+        h = self.history.get(slot) or {'undo': [], 'redo': []}
+        return dict(v, read_only=False, discarded=stale, undo=len(h['undo']), redo=len(h['redo']))
 
     def editor_apply(self, slot, ops):
         """Apply the operations to the draft (save_editor.OPS) -> the new view. If the save changed after the draft was opened, the draft is
@@ -602,10 +633,48 @@ class Saves:
         with self.lock:
             if os.path.isfile(self.draft(slot)) and not self._draft_valid(slot):
                 self.editor_discard(slot)
-                return dict(self.run_tool('read', self.profile(slot), tool='save_editor.py', env=self._world_env(slot)), read_only=False, discarded=True)
+                v = self.run_tool('read', self.profile(slot), tool='save_editor.py', env=self._world_env(slot))
+                return dict(v, read_only=False, discarded=True, undo=0, redo=0)
             self._ensure_draft(slot)
+            hist, before = self._hist(slot), _read_bytes(self.draft(slot))
             v = self.run_tool('apply', self.draft(slot), json.dumps(ops), self.profile(slot), tool='save_editor.py', env=self._world_env(slot))
-            return dict(v, read_only=False, discarded=False)
+            hist['undo'] = (hist['undo'] + [before])[-HISTORY_MAX:]      # one step per request (Ctrl+Z)
+            hist['redo'].clear()
+            return dict(v, read_only=False, discarded=False, undo=len(hist['undo']), redo=len(hist['redo']))
+
+    def editor_undo(self, slot):
+        """One step back in the draft (the last request's operations undone) -> the new view."""
+        self.guard(slot, 'edit it')
+        with self.lock:
+            if not self._draft_valid(slot):
+                self.editor_discard(slot)
+                raise SaveError(_('The draft was discarded: the save changed.'))
+            h = self._hist(slot)
+            if not h['undo']:
+                raise SaveError(_('Nothing to undo.'))
+            current, prev = _read_bytes(self.draft(slot)), h['undo'][-1]
+            _write_bytes_atomic(self.draft(slot), prev)
+            h['undo'].pop()
+            h['redo'].append(current)
+            v = self.run_tool('read', self.draft(slot), self.profile(slot), tool='save_editor.py', env=self._world_env(slot))
+            return dict(v, read_only=False, discarded=False, undo=len(h['undo']), redo=len(h['redo']))
+
+    def editor_redo(self, slot):
+        """The step undone last, again -> the new view."""
+        self.guard(slot, 'edit it')
+        with self.lock:
+            if not self._draft_valid(slot):
+                self.editor_discard(slot)
+                raise SaveError(_('The draft was discarded: the save changed.'))
+            h = self._hist(slot)
+            if not h['redo']:
+                raise SaveError(_('Nothing to redo.'))
+            current, nxt = _read_bytes(self.draft(slot)), h['redo'][-1]
+            _write_bytes_atomic(self.draft(slot), nxt)
+            h['redo'].pop()
+            h['undo'] = (h['undo'] + [current])[-HISTORY_MAX:]
+            v = self.run_tool('read', self.draft(slot), self.profile(slot), tool='save_editor.py', env=self._world_env(slot))
+            return dict(v, read_only=False, discarded=False, undo=len(h['undo']), redo=len(h['redo']))
 
     def editor_commit(self, slot):
         """Write the draft to the save: first an 'once' backup -> the backup's name."""
@@ -621,6 +690,7 @@ class Saves:
 
     def editor_discard(self, slot):
         with self.lock:
+            self.history.pop(slot, None)
             if os.path.isfile(self.draft(slot)):
                 os.remove(self.draft(slot))
             m = self.meta(slot)

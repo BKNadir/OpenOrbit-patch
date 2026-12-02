@@ -22,6 +22,8 @@ PORT = 443
 INTERVAL_SEC = 2.0              # retries of the same click (TLS) count as one
 WINDOW_SEC = 600             # if the last opened window is older than this the product is not guessed
 OWN_OPEN_SEC = 1.0           # the cart opens the shop itself within this time after its payment request (game.payment_click)
+RETRY_GUARD_SEC = 1800       # a browser that keeps retrying a payment URL (a closed TLS connection, once a minute) must not open the shop
+                             # again and again: until a payment-related window is opened anew (or this much time passes) the repeats are ignored
 
 # window (menu item) -> (product name, lootIds in the shop: the price is that of the first one sold)
 PRODUCTS = {
@@ -102,6 +104,12 @@ class Windows:
         now = time.time() if now is None else now
         rows = [(t, i) for i, t in self.last.items() if now - t <= WINDOW_SEC]
         return OFFLINE.get(max(rows)[1]) if rows else None
+
+    def related(self):
+        """When a product's window was last opened; 0 if none. A new opening means a new click, a repeat with the same value is the
+        client retrying the same payment request."""
+        rows = [t for i, t in self.last.items() if i in PRODUCTS]
+        return max(rows) if rows else 0.0
 
 
 def redirect(shop, item):

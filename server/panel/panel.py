@@ -2260,6 +2260,10 @@ def h_post(path, b):
     # ---- character editor (draft: Save writes to the profile, Cancel discards)
     if path == '/api/editor/apply':
         return SAV.editor_apply(slot_arg(b), b.get('ops'))
+    if path == '/api/editor/undo':                  # one step back in the draft (the editor's Ctrl+Z)
+        return SAV.editor_undo(slot_arg(b))
+    if path == '/api/editor/redo':                  # the step undone last, again (Ctrl+Y / Ctrl+Shift+Z)
+        return SAV.editor_redo(slot_arg(b))
     if path == '/api/editor/save':
         sid = slot_arg(b)
         log('character editor: %s saved' % sid)
