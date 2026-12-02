@@ -172,10 +172,12 @@ def nearest(items, x, y):
     return min(items, key=lambda k: dist(k['x'], k['y'], x, y)) if items else None
 
 
-def decide(s, cfg, current_id, hunt=True, boxes=True, defend=True):
+def decide(s, cfg, current_id, hunt=True, boxes=True, defend=True, hold=False):
     """-> ('fight', npc) | ('box', box) | ('roam', None). hunt=False (on the way somewhere, or a mode that does not hunt): only aliens
     attacking the hero (and the current target while it fights back) and nearby boxes; no new target. boxes=False: no box.
     defend=False: the aliens attacking the hero are not fought for that reason (only if they are targets of the hunt).
+    hold=True (clear_path): the current target, while it can be fought, is kept even with hunt=False, until it is destroyed (no new
+    target picked under it every step).
     The hunt's own aliens attacking come first, then the hunt's main target (the current one while it can be fought, else the best one):
     the ship flies to it and (defend on) fires at the aliens attacking it on the way (defend_shot). With no target of the hunt the aliens
     attacking the ship are fought back (defend on) as they come."""
@@ -192,6 +194,8 @@ def decide(s, cfg, current_id, hunt=True, boxes=True, defend=True):
     own = [n for n in attackers if hunt and n['allowed']]
     if own:
         return 'fight', cur if cur in own else nearest(own, hx, hy)
+    if hold and cur is not None:
+        return 'fight', cur                                  # locked on it: kept until destroyed (clear_path)
     if hunt and cur is not None and cur['allowed']:
         return 'fight', cur                                  # the main target, kept until destroyed (defend_shot: the attackers on the way)
     if hunt and attackers:

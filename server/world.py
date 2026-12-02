@@ -4568,19 +4568,24 @@ class World:
         hunt = n.hunt and not getattr(n, 'passive', False)
         post = self.ward_of(n)
         tied = bool(post) and self.leashed(n, post, hx, hy, now)       # guard: the player is far from its summoner
+        # The distance at which an aggressive alien notices the player (the panel's detection multiplier). The same range must also let go
+        # of the chase: with the fixed 2,500 below, an alien engaged between 2,500 units and this range (x20: 20,000) disengaged on the
+        # very next step and engaged again at once, every step — a log line, a "you escaped the attack" message and a think 10 times a
+        # second (live: ~240 log lines a second, 10,000 "attacking" lines for 92 Icy destroyed).
+        notice = n.d.get('notice_distance', COMBAT['npc_notice_distance']) * SET.multiplier('npc_notice')
         if hunt and not n.engaged and not spared and now >= n.next_think:
             n.engaged = True                    # the player is reachable again (respawned, cloaking ended, EMP passed …)
         if (not hunt and not n.engaged and not tied and self.aggressive(n) and not getattr(n, 'passive', False) and now >= n.blocked
                 and not self.in_peace(nx, ny) and BG.notice_bot(self, n, now, float('inf') if spared else dist)):
             return                              # a bot ship nearer than the player: attacks it (from the next think: npc_to_bot)
         if (self.aggressive(n) and not getattr(n, 'passive', False) and not spared
-                and dist < n.d.get('notice_distance', COMBAT['npc_notice_distance']) * SET.multiplier('npc_notice')
+                and dist < notice
                 and not self.in_peace(nx, ny)
                 and not n.engaged and not tied and now >= n.blocked):
             n.engaged = True
             n.next_think = min(n.next_think, now)      # start chasing at once (even if frozen with --yakin-npc)
             self.log('   %s attacking (distance %d)' % (n.d['name'], dist))
-        if n.engaged and (hero_safe or tied or (dist > 2500 and not hunt)):
+        if n.engaged and (hero_safe or tied or (dist > max(2500.0, notice * 1.1) and not hunt)):
             self.disengage(n, now, flee=not hunt)   # the player fled to a safe zone: let go of the chase
             if zoned and not hidden and not hunt:
                 self.park_at_zone(n, hx, hy, nx, ny, now)       # waits at the zone's edge (does not flee far); if not possible it moves away

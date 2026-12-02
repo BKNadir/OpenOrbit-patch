@@ -453,7 +453,7 @@ class Pilot:
             kind, it = hunt()
         else:
             # clear_path: clean in every mode, with or without an errand (the mode's errand or hunt runs once nothing is left around)
-            kind, it = B.decide(s, cfg, self.target, hunt=False, boxes=False, defend=True)
+            kind, it = B.decide(s, cfg, self.target, hunt=False, boxes=False, defend=True, hold=True)
             if kind != 'fight':
                 a = B.pick_clear_target(s, cfg)
                 if a is not None:
