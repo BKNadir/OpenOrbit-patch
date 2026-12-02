@@ -70,6 +70,9 @@ class Base:
                 priority=n.tip in (cfg.get('priority') or ())))
         if cfg.get('pvp') is not None:                        # a PvP quest: the enemy-company pilots are the targets (act/players.py)
             npcs += self.pvp_targets(now, cfg['pvp'])
+        if cfg.get('clear_path'):                             # on the way: hostile bots and players too
+            known = {n['id'] for n in npcs}
+            npcs += [n for n in self.clear_targets(now) if n['id'] not in known]
         cargo_room = w.p.cargo_free() >= 1
         mines = self.mine_zones(now)
         boxes = []
@@ -189,7 +192,10 @@ class Base:
 
     def target_alive(self, uid):
         n = self.w.npcs.get(uid)
-        return n is not None and n.alive
+        if n is not None:
+            return n.alive
+        o = self.w.player(uid)                  # another player on a shared map (clear_path)
+        return o is not None and o.running and not o.hero_dead and o.map_id == self.w.map_id
 
     def attacking(self, uid):
         return self.w.attacking and self.w.target == uid

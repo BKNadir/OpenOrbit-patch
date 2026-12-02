@@ -1719,7 +1719,7 @@
 "On the map the mode works on (hunting, mining, the quest), fight back against the aliens attacking the ship. Off: it ignores them and goes on.": "Modun çalıştığı haritada (av, cevher toplama, görev) gemiye saldıran uzaylılara karşılık ver. Kapalı: onları yok sayar ve devam eder.",
 "On the maps": "Haritalarda",
 "On the same home network nothing else is needed.": "Aynı ev ağında başka bir şey gerekmez.",
-"On the way to another map (or the gate, the base, a quest giver), destroy the aggressive aliens attacking the ship or about to. Off: the ship keeps going.": "Başka bir haritaya (ya da kapıya, üsse, görev vericiye) giderken gemiye saldıran ya da saldırmak üzere olan saldırgan uzaylıları yok et. Kapalı: gemi yoluna devam eder.",
+"On the way to another map (or the gate, the base, a quest giver), destroy every alien met on the path (passive ones too), and attack hostile pilots: player bots and players of another company or of a clan at war (clan mates, group members, alliances and non-aggression pacts are left alone). Off: the ship keeps going.": "Başka bir haritaya (veya portala, üsse, görev verene) giderken: yolda karşılaşılan tüm uzaylıları (pasif olanlar dahil) yok et ve düşman pilotlara saldır — oyuncu botları ve başka bir şirketten veya savaş halindeki bir klandan oyuncular (klan üyeleri, grup üyeleri, ittifaklar ve saldırmazlık paktları korunur). Kapalı: gemi yoluna devam eder.",
 "On their mind": "Aklındakiler",
 "On this map, all aliens are hunted. Untick the ones to leave alone.": "Bu haritada tüm uzaylılar avlanır. Dokunulmayacakların işaretini kaldır.",
 "On this map, only the ticked aliens are hunted.": "Bu haritada yalnız işaretli uzaylılar avlanır.",

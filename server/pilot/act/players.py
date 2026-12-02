@@ -72,6 +72,41 @@ class Players:
                             ok=not BG.attack_error(w, n, now), forbidden=False, allowed=True, priority=False))
         return out
 
+    def clear_targets(self, now):
+        """Clear the path (pilot.json clear_path): the hostile pilots on this map the ship may attack now -> [snapshot npc dicts], as
+        pvp_targets. Player bots and players of another company, or of a clan at war; clan mates, group members, alliances and
+        non-aggression pacts are left alone (bot_hostile, player_hostile, bot/ship.attack_error and player_combat.attack_error)."""
+        w = self.w
+        out = []
+        for n in list(w.npcs.values()):
+            b = n.bot
+            if b is None or not n.alive or getattr(n, 'hidden', False) or not self.bot_hostile(n) or BG.attack_error(w, n, now):
+                continue
+            x, y = n.mover.pos(now)
+            px, py = n.mover.pos(now + 0.6)
+            out.append(dict(id=n.id, tip='pvp', name=getattr(b, 'name', ''), x=x, y=y, px=px, py=py,
+                            engaged=getattr(n, 'target', None) == w.hid and bool(getattr(n, 'fire', False)), aggressive=False,
+                            notice=W.COMBAT['sight_range'], fire_range=W.COMBAT['laser_range'], hp=n.hp,
+                            hp_max=max(1, n.d.get('hp', n.hp) or 1), shield=getattr(n, 'shield', 0), shield_max=n.d.get('shield', 0),
+                            ok=True, forbidden=False, allowed=False, priority=False))    # clear-path only: not a hunt target
+        sh = getattr(w, 'shared', None)
+        if sh is not None:
+            import player_combat as PVP
+            for o in list(sh.members):
+                if o is w or not o.running or o.hero_dead or o.jumping or getattr(o, 'reload_pending', False) or o.hidden(now):
+                    continue
+                if not self.player_hostile(o) or PVP.attack_error(w, o, now):
+                    continue
+                x, y = o.hero_pos(now)
+                px, py = o.hero_pos(now + 0.6)
+                g = o.p.d['ship']
+                out.append(dict(id=o.hid, tip='pvp', name=o.p.d['pilot'].get('userName', ''), x=x, y=y, px=px, py=py,
+                                engaged=bool(o.attacking and o.target == w.hid), aggressive=False,
+                                notice=W.COMBAT['sight_range'], fire_range=o.laser_range(), hp=g.get('hitPoints', 0),
+                                hp_max=max(1, g.get('hitMax', 0)), shield=g.get('shield', 0), shield_max=g.get('shieldMax', 0),
+                                ok=True, forbidden=False, allowed=False, priority=False))    # clear-path only: not a hunt target
+        return out
+
     def player_hostile(self, o):
         """Could player o attack the hero (player_combat.attack_error's rules, without the peace zones of the moment)."""
         w = self.w
@@ -87,8 +122,10 @@ class Players:
         return int(a.get('factionId') or 0) != int(b.get('factionId') or 0) or 3 in rel
 
     def bot_hostile(self, n):
-        """Could the player bot attack the hero (the same rules as player_hostile): not one of its clan, nor an ally / non-aggression
+        """Could the player bot attack the hero (the same rules as player_hostile): not one of its clan, group, nor an ally / non-aggression
         pact; another company or a clan at war; or it fires at the ship."""
+        if self.w.is_group_member(n.bot.uid):
+            return False
         if getattr(n, 'target', None) == self.w.hid and getattr(n, 'fire', False):
             return True
         clan = int(self.p.d['pilot'].get('clanId') or 0)

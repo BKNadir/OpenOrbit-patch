@@ -228,11 +228,15 @@ def defend_shot(s, cfg, main, shot_id, defend=True):
 
 
 def pick_aggressive(s, cfg):
-    """On the way somewhere (clear_path): the nearest aggressive alien close enough to engage the ship (its notice distance plus the
-    margin), whatever the hunt list says; None if there is none."""
+    """On the way somewhere (clear_path): the nearest alien (passive ones too) close enough (its notice distance or the laser range,
+    whichever is farther, plus the margin), or the nearest hostile pilot (another company, or a clan at war: snapshot entries with tip
+    'pvp' from act/players.clear_targets) within sight plus the margin, whatever the hunt list says; None if there is none."""
     hx, hy = s['hero']
-    near = [n for n in s['npcs'] if n['ok'] and n['aggressive'] and not n['engaged'] and n['id'] not in (cfg.get('ignore') or ()) and not n.get('forbidden')
-            and dist(n['x'], n['y'], hx, hy) <= n['notice'] + cfg['threat_margin']]
+    ignore = cfg.get('ignore') or ()
+    margin = cfg['threat_margin']
+    near = [n for n in s['npcs'] if n['ok'] and not n['engaged'] and n['id'] not in ignore and not n.get('forbidden')
+            and not any(in_rect(n['x'], n['y'], a) for a in cfg.get('avoid') or ())       # never into an area to avoid
+            and dist(n['x'], n['y'], hx, hy) <= max(n['notice'], s['R']) + margin]
     return nearest(near, hx, hy)
 
 

@@ -1719,7 +1719,7 @@
 "On the map the mode works on (hunting, mining, the quest), fight back against the aliens attacking the ship. Off: it ignores them and goes on.": "На карте, где работает режим (охота, добыча, задание), отвечать на огонь пришельцев, атакующих корабль. Выключено: игнорирует их и продолжает путь.",
 "On the maps": "На картах",
 "On the same home network nothing else is needed.": "В одной домашней сети больше ничего не нужно.",
-"On the way to another map (or the gate, the base, a quest giver), destroy the aggressive aliens attacking the ship or about to. Off: the ship keeps going.": "По пути на другую карту (или к вратам, на базу, к заказчику) уничтожать агрессивных пришельцев, которые атакуют корабль или вот-вот атакуют. Выключено: корабль летит дальше.",
+"On the way to another map (or the gate, the base, a quest giver), destroy every alien met on the path (passive ones too), and attack hostile pilots: player bots and players of another company or of a clan at war (clan mates, group members, alliances and non-aggression pacts are left alone). Off: the ship keeps going.": "По пути на другую карту (или к порталу, базе, выдающему задания): уничтожай всех встреченных на пути пришельцев (даже пассивных) и атакуй враждебных пилотов — ботов игроков и игроков другой фирмы или клана в состоянии войны (члены клана, группы, альянсы и пакты о ненападении не трогаются). Выключено: корабль летит дальше.",
 "On their mind": "Что у него на уме",
 "On this map, all aliens are hunted. Untick the ones to leave alone.": "На этой карте охота идёт на всех пришельцев. Снимите галочку с тех, кого нужно не трогать.",
 "On this map, only the ticked aliens are hunted.": "На этой карте охота идёт только на отмеченных пришельцев.",

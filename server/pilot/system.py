@@ -15,7 +15,7 @@ package.
 Operating modes (tasks/modes.py): Hunt, Galaxy gate, Quests, Mining; the mode says what the bot may do (hunt, boxes, harvest, sell) and
 what its errand is. One step: paused (dead -> tasks/recover, jumping, the client's own autopilot, a manual move) / stop conditions /
 combat support and resupply / enemy pilots / low HP (flee, repair) / the mode's errand (going home, the gate trip, selling, the quest giver,
-the mode's maps) and the aliens attacking the ship (defend, clear_path) / new targets and boxes if the mode hunts / the gate's next wave /
+the mode's maps) and the enemies met on the way (defend, clear_path) / new targets and boxes if the mode hunts / the gate's next wave /
 ore if the mode harvests / an empty map (next map of the list) / patrol.
 A target that loses no HP / shield for stuck_sec while in range, and a box still there after BOX_SEC of trying, are left alone for a while
 (the bot used to fire forever at an alien it could not hurt and to circle a box it could not take).
@@ -425,9 +425,10 @@ class Pilot:
 
     def fight_or_collect(self, s, cfg, now):
         """The mode's errand (going home, the gate trip, selling, quest giver, another map) takes the ship before any new target or box.
-        On the way (clear_path off, the default) the ship keeps going and leaves the aliens behind at the portal; with clear_path the
-        aggressive aliens attacking it or about to engage it are destroyed first. Off an errand, the aliens attacking the ship are fought
-        back (defend), then come the mode's targets and boxes."""
+        On the way (clear_path off, the default) the ship keeps going and leaves the aliens behind at the portal; with clear_path every
+        alien met on the way (passive ones too) is destroyed, the attackers first, and the hostile pilots (another company, or a clan at
+        war) met on the way are attacked too. Off an errand, the aliens attacking the ship are fought back (defend), then come the mode's
+        targets and boxes."""
         act = self.act
         if self.target is not None and not act.target_alive(self.target):
             self.target = None
