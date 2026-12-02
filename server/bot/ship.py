@@ -594,6 +594,9 @@ def player_died(w, n):
     b.memory.event(name, 'i_killed')
     b.mood.it(morale=0.12, confidence=0.1, anger=-0.3)
     b.event('i_killed_player', name=name)
+    if y is not None:
+        from .goals import quest as QU
+        QU.advance(b, QU.KILL_PLAYERS, game_map=b.game_map, y=y)     # a player-kill quest also advances on the player's map
     t = b.target                                            # read once (the bots thread may set it meanwhile)
     if t is not None and t.name == 'duel':
         b.plan['finished'] = True                           # won the duel
@@ -678,6 +681,8 @@ def bot_die(w, t, killer_bot=None, npc=None):
     def died(now=time.time()):
         if killer_bot is not None:
             S.pvp_reward(killer_bot, b, y, now)
+            from .goals import quest as QU
+            QU.advance(killer_bot, QU.KILL_PLAYERS, game_map=killer_bot.game_map, y=y)    # its player-kill quest counts here too
         S.death(b, y, reason='player' if killer_bot else 'npc', killer=killer_bot.name if killer_bot else None, now=now)
     bots_do(y, b, died)
 
@@ -1584,21 +1589,76 @@ def _killable(b, m_id):
     return out | EV.event_types(b, int(m_id)) if b.permission.get('event', True) else out      # event aliens too
 
 
+def _seek_enemy(w, n, now):
+    """The nearest enemy ship known to be on this map -> (x, y) or None. The server runs every ship, so a hunt does not have to roam
+    at random hoping to meet someone: it heads for the one it dares to fight (user request 2026-12-02). The fight itself starts when
+    pvp_target sees it (think's PvP step), as before: the personality still decides whether to attack."""
+    b = n.bot
+    y = MGR.ACTIVE
+    if y is None or not y.permission('pvp'):
+        return None
+    nx, ny = n.mover.pos(now)
+    own = max(0.5, b.value()['power'])
+    limit = 1.6 + b.o('risk') + b.mood['anger']
+    best = None
+    if y.permission('attack_player'):
+        for o in [w] + [x for x in (w.shared.members if w.shared else []) if x is not w]:
+            if not o.running or int(o.p.d['pilot'].get('factionId') or 0) == b.company or not can_attack_player(w, n, o, now):
+                continue
+            if hero_power(o) / own > limit:
+                continue                                 # clearly stronger: it does not walk into that
+            hx, hy = o.hero_pos(now)
+            d = math.hypot(hx - nx, hy - ny)
+            if best is None or d < best[0]:
+                best = (d, hx, hy)
+    for m in w.npcs.values():
+        if m.bot is None or m is n or not m.alive or not can_attack_bot(w, n, m, now):
+            continue
+        if m.bot.value()['power'] / own > limit:
+            continue
+        mx, my = m.mover.pos(now)
+        d = math.hypot(mx - nx, my - ny)
+        if best is None or d < best[0]:
+            best = (d, mx, my)
+    return None if best is None else (best[1], best[2])
+
+
+def _focus_spot(w, tip, nx, ny):
+    """Where the wanted alien comes back when none is alive: the type's fixed spawn points (lairs) nearest to the bot, or None (its
+    respawn point is random: the usual patrol then). Camping the lair beats crossing the map after a random alien."""
+    pts = w.lairs(tip) or []
+    return min(pts, key=lambda q: math.hypot(q[0] - nx, q[1] - ny)) if pts else None
+
+
 def go_hunt(w, n, now):
-    """Alien hunt: the nearest of the kinds it dares to kill (the quest's first); does not grab one the player is fighting (rude bots
+    """Alien hunt: the nearest of the kinds it dares to kill (the quest's kind first); does not grab one the player is fighting (rude bots
     occasionally do). If there is a bonus box nearby it takes it first. With no target, a purposeful patrol: flies to a far waypoint and picks
-    a new one only on arrival (before, short random jumps every second looked like twitching left and right)."""
+    a new one only on arrival (before, short random jumps every second looked like twitching left and right).
+
+    In quest and PvP hunt the objective is known, so the bot goes to it instead of roaming (user request 2026-12-02): the quest's alien
+    wherever it is on the map (all the aliens are in the world's table), an enemy ship in hunt mode (no sight limit for the trip: the
+    attack itself stays in pvp_target)."""
     b = n.bot
     nx, ny = n.mover.pos(now)
     if collect_box(w, n, now):
         return
     if collect_palladium(w, n, now):
         return
+    goal = b.target
+    hunting = goal is not None and (goal.name == 'pvp' or (goal.name == 'quest' and b.plan.get('seek_players')))
+    if hunting:                                          # PvP hunt (or a player-kill quest): the enemy's position is known
+        e = _seek_enemy(w, n, now)
+        if e is not None:
+            n.patrol = None
+            _route(w, n, e[0], e[1], now, threshold=250)
+            return
     types = _killable(b, w.map_id)
     wanted = b.plan.get('tip')
+    quest_tip = wanted if goal is not None and goal.name == 'quest' else None
     rude = random.random() < 0.15 * b.o('aggression') * (1 - b.o('helpfulness'))
     style = PL.profile(b)['target']                     # nearest / weakest (lowest HP) / richest (best reward) first
     en, best_score = None, 1e18
+    fen, best_focus = None, 1e18
     for m in w.npcs.values():
         if m.bot is not None or not m.alive or m.d.get('friendly') or getattr(m, 'hidden', False):
             continue                                     # cannot see a cloaked commando (Infiltration)
@@ -1611,7 +1671,10 @@ def go_hunt(w, n, now):
         if WD.tag_owner(m, now) not in (None, ('b', n.id)):
             continue                                     # tagged by someone else: no gain
         mx, my = m.mover.pos(now)
-        dd = math.hypot(mx - nx, my - ny) * (0.5 if m.tip == wanted else 1.0)
+        dd = math.hypot(mx - nx, my - ny)
+        if quest_tip and m.tip == quest_tip and dd < best_focus:
+            fen, best_focus = m, dd                      # the quest's alien wins over any nearer one, even far away
+        dd *= 0.5 if m.tip == wanted else 1.0
         if style != 'nearest' and dd < 3500:
             if style == 'weakest':
                 dd *= 0.4 + (m.hp + m.shield) / max(1.0, m.d.get('hp', 1) + m.d.get('shield', 0))
@@ -1619,10 +1682,22 @@ def go_hunt(w, n, now):
                 dd /= 0.5 + min(3.0, (m.d.get('reward') or {}).get('ep', 0) / max(1.0, 400.0 * b.level))
         if dd < best_score:
             en, best_score = m, dd
-    if en is not None and best_score < 3500:
-        n.target = en.id
+    pick = fen if fen is not None else (en if en is not None and best_score < 3500 else None)
+    if pick is not None:
+        pos = pick.mover.pos(now)
+        d = math.hypot(pos[0] - nx, pos[1] - ny)
         n.patrol = None
-        return approach(w, n, en.mover.pos(now), now)
+        if d > 3500:                                     # far: a route (waypoints), then the fight on arrival
+            _route(w, n, pos[0], pos[1], now, threshold=350)
+            return
+        n.target = pick.id
+        return approach(w, n, pos, now)
+    if quest_tip:                                        # none alive: wait at its lair instead of roaming far from it
+        p = _focus_spot(w, quest_tip, nx, ny)
+        if p is not None:
+            n.patrol = None
+            _route(w, n, p[0], p[1], now, threshold=300)
+            return
     start_escort(w, n, now)
     if _leader(w, n, now) is not None:
         return                                           # started escorting: next thought to the leader's side

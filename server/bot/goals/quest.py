@@ -279,9 +279,29 @@ class Quest(Goal):
         target_map = pick_map(bot, maps, types, y)
         _pirate_group(bot, target_map, y, now or bot.hour())
         bot.plan['condition'] = c['id']
+        bot.plan['seek_players'] = c['type'] == KILL_PLAYERS      # ship.go_hunt heads for the enemies on the map (known positions)
         bot.plan['map'] = target_map
-        bot.plan['tip'] = next((v['tip'] for v, _ in K.map_npcs(target_map) if v['tip'] in types), None)
+        cands = [(v['tip'], n) for v, n in K.map_npcs(target_map) if v['tip'] in types]
+        bot.plan['tip'] = max(cands, key=lambda x: x[1])[0] if cands else None      # the most numerous matching kind: the objective is met faster
         S.go(bot, target_map, y, now)
+
+    def concrete(self, bot, g, w, now):
+        """On the player's map: the next unfinished condition decides the chase. The plan (condition, tip, map) was only set when the
+        goal was chosen; a bot that finished a condition kept hunting the previous alien while its quest needed another one (user
+        report 2026-12-02: focused quest bots must move on to the next objective). -> False: ship.go_hunt steers to the wanted alien."""
+        if bot.en_route or now < bot.__dict__.get('_quest_plan_check', 0):
+            return False
+        bot._quest_plan_check = now + 4.0
+        s = next_up(bot)
+        if not s:
+            bot.plan['finished'] = True
+            return False
+        c, maps = s
+        if c['id'] != bot.plan.get('condition') or bot.game_map not in maps:
+            from .. import ship as G
+            self._head_to(bot, G.MGR.ACTIVE, now)
+            return bool(bot.en_route)                 # heading to another map/condition: no hunt on this one this tick
+        return False
 
     def abstract(self, bot, dt, y):
         if S.journey(bot, y):
