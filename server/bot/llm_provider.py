@@ -25,7 +25,7 @@ PROVIDERS = {
     'anthropic': dict(name='Anthropic Claude', type='anthropic', address='https://api.anthropic.com/v1', model='claude-haiku-5-5',
                       key=True, local=False),
     'gemini': dict(name='Google Gemini', type='openai', address='https://generativelanguage.googleapis.com/v1beta/openai',
-                   model='gemini-2.5-flash', key=True, local=False),
+                   model='gemini-3.5-flash-lite', key=True, local=False),
     'deepseek': dict(name='DeepSeek', type='openai', address='https://api.deepseek.com/v1', model='deepseek-chat', key=True, local=False),
     'openrouter': dict(name='OpenRouter', type='openai', address='https://openrouter.ai/api/v1', model='openai/gpt-4.1-mini', key=True,
                        local=False),
