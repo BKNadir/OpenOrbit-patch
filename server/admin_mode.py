@@ -15,7 +15,7 @@ Per save (fork): the admin settings are read from each player's own save (save/s
 multi-client setup an extra client whose save is in admin mode is an admin too, and the server's player only when the active save is.
 Friend-server guests are never admins.
 """
-import os
+import os, time
 
 import settings as SET
 
@@ -31,7 +31,8 @@ def _host():
     return g.PROFILE if g is not None else None
 
 
-_OWN = {}                       # settings.json path -> (mtime, settings): an extra client's own save
+_OWN = {}                       # settings.json path -> (mtime, settings, checked): an extra client's own save
+_RECHECK = 1.0                   # seconds between two looks at the file (an alien's every step asks: no stat each time)
 
 
 def _local_players():
@@ -51,13 +52,15 @@ def _setting(profile, key):
     if profile is None or host is None or profile is host:
         return SET.get(key)
     path = os.path.join(os.path.dirname(os.path.abspath(getattr(profile, 'path', '') or '.')), 'settings.json')
-    try:
-        mt = os.stat(path).st_mtime_ns
-    except OSError:
-        return SET.DEFAULTS.get(key)
+    now = time.monotonic()
     c = _OWN.get(path)
-    if not c or c[0] != mt:
-        _OWN[path] = c = (mt, SET.read(path))
+    if not c or now - c[2] >= _RECHECK:
+        try:
+            mt = os.stat(path).st_mtime_ns
+        except OSError:
+            mt = None
+        vals = (c[1] if c and c[0] == mt else SET.read(path) if mt is not None else {})
+        _OWN[path] = c = (mt, vals, now)
     return c[1].get(key, SET.DEFAULTS.get(key))
 
 

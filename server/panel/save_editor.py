@@ -1501,6 +1501,7 @@ OPS = {'pilot': op_pilot, 'give': op_give, 'carry': op_move, 'delete': op_delete
 
 
 def apply(path, ops, original=None):
+    del NOTES[:]                         # only this call's notes
     pr, m = open_save(path)
     for o in ops:
         fn = OPS.get(o.get('operation'))
