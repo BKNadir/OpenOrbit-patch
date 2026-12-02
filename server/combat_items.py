@@ -114,8 +114,9 @@ def special(rocket):
 
 
 def rocket_range(rocket):
-    """The rocket's firing range (npc.json combat.rocket_ranges <- the client's Ammunition table; recordings 450/488/525)."""
-    return _N['combat']['rocket_ranges'].get(rocket, _N['combat']['rocket_range'])
+    """The rocket's firing range (npc.json combat.rocket_ranges <- the client's Ammunition table; recordings 450/488/525), with the
+    panel's weapon range multiplier."""
+    return int(_N['combat']['rocket_ranges'].get(rocket, _N['combat']['rocket_range']) * SET.multiplier('weapon_range'))
 
 
 def item_cooldown(loot):
@@ -1172,7 +1173,7 @@ class Items:
                 return self.send(denied)
         hx, hy = w.hero_pos(now)
         nx, ny = asset if asset else n.mover.pos(now)
-        rng = S['launcher']['range']
+        rng = int(S['launcher']['range'] * SET.multiplier('weapon_range'))
         if math.hypot(nx - hx, ny - hy) > rng:
             self.send([('AttackRangeExceededCommand', {'uid': uid, 'maxRange': rng, 'type': 2})])     # the client's HELLSTORM marker
             return

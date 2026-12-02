@@ -975,7 +975,7 @@ class Pet:
             d['hp'] = min(self.hp_max(), max(1, d['hp'] - g.get('hp_sec', 0)))      # the gear does not destroy the P.E.T. (adaptation); HEAT
             self.p.dirty = True                                                    # drops so the maximum HP does too
         px, py = self.pos(now)
-        hit = [n for n in list(w.npcs.values()) if n.alive and math.hypot(n.mover.pos(now)[0] - px, n.mover.pos(now)[1] - py) <= g.get('range', 0)]
+        hit = [n for n in list(w.npcs.values()) if n.alive and math.hypot(n.mover.pos(now)[0] - px, n.mover.pos(now)[1] - py) <= self.reach(g)]
         for n in hit:
             w.hit_npc(n.id, int(g.get('damage_per_sec', 0)), 1, attacker=self.pid)
         if hit:
@@ -1083,7 +1083,7 @@ class Pet:
 
     def mine_step(self, now):
         m, g, w = self.mine, self.gear(MEGA_MINE) or self.gear_data(MEGA_MINE), self.w
-        bots, players = self.mine_targets(now, m['x'], m['y'], g.get('range', 0))
+        bots, players = self.mine_targets(now, m['x'], m['y'], self.reach(g))
         dmg = int(g.get('damage', 0))
         msgs = []
         for n in bots:
@@ -1112,7 +1112,7 @@ class Pet:
         "based on your P.E.T.'s maximum"), the P.E.T. is destroyed and the cooldown starts (PetBuffCommand 7). -> True if it went off."""
         g, w = self.gear(FRIENDLY_SACRIFICE), self.w
         px, py = self.pos(now)
-        reach, low = g.get('range', 0), g.get('threshold', 0.5)
+        reach, low = self.reach(g), g.get('threshold', 0.5)
         clan = int(self.p.d['pilot'].get('clanId') or 0)
         mates = [(o, o.p.d['ship']) for o in (list(w.shared.members) if w.shared is not None else [])
                  if o is not w and o.running and not o.hero_dead and o.map_id == w.map_id
@@ -1165,7 +1165,7 @@ class Pet:
                 self.beacon_gone()
             else:
                 hx, hy = self.w.hero_pos(now)
-                inside = math.hypot(hx - x, hy - y) <= self.gear(t).get('range', 0)
+                inside = math.hypot(hx - x, hy - y) <= self.reach(self.gear(t))
         if inside == self.in_beacon:
             return []
         self.in_beacon = inside
@@ -1423,10 +1423,15 @@ class Pet:
     def range_bonus(self):
         return 1 + self.proto('range')
 
+    def reach(self, g):
+        """A gear's range with the panel's P.E.T. range multiplier (collecting, locators, markers, effect gears)."""
+        return g.get('range', 0) * SET.multiplier('pet_range')
+
     def gear_range(self, t):
-        """The gear's range (including AI-R); 3X gears (level 4) gain range per HEAT level (heat_range: G-EL/G-RL +180, G-AL/G-AR +108)."""
+        """The gear's range (including AI-R and the panel's P.E.T. range); 3X gears (level 4) gain range per HEAT level (heat_range: G-EL/G-RL +180,
+        G-AL/G-AR +108)."""
         g = self.gear(t)
-        return (g.get('range', 0) + g.get('heat_range', 0) * self.heat_lv()) * self.range_bonus()
+        return (g.get('range', 0) + g.get('heat_range', 0) * self.heat_lv()) * self.range_bonus() * SET.multiplier('pet_range')
 
     def collect_step(self, now, g):
         """Automatic collector: among the boxes/ores within the gear's range (AI-R) of the ship, go to the one nearest the P.E.T., collect on
@@ -1488,12 +1493,12 @@ class Pet:
                     asset = None
             if not asset:
                 near = [(math.hypot(x.mover.pos(now)[0] - hx, x.mover.pos(now)[1] - hy), x) for x in w.npcs.values() if x.alive and x.engaged]
-                near = [c for c in near if c[0] <= PET['combat_distance']]
+                near = [c for c in near if c[0] <= PET['combat_distance'] * SET.multiplier('pet_range')]
                 n = min(near, key=lambda c: c[0])[1] if near else None
         if n:
             uid = n.id
         pos = asset or (n.mover.pos(now) if n else None)
-        if not pos or math.hypot(pos[0] - hx, pos[1] - hy) > PET['combat_distance']:
+        if not pos or math.hypot(pos[0] - hx, pos[1] - hy) > PET['combat_distance'] * SET.multiplier('pet_range'):
             if self.shooting:
                 self.stop_shooting()
             return False
@@ -1504,11 +1509,12 @@ class Pet:
                 self.stop_shooting()
             return False
         dist = math.hypot(nx - px, ny - py)
-        if dist > PET['near_distance'] and now >= self.next_follow:
+        near = PET['near_distance'] * SET.multiplier('pet_range')
+        if dist > near and now >= self.next_follow:
             a = math.atan2(py - ny, px - nx)          # to a point on the P.E.T.'s side of the target
-            self.move(nx + math.cos(a) * PET['near_distance'] * 0.8, ny + math.sin(a) * PET['near_distance'] * 0.8, self.speed() * 1.2, now)
+            self.move(nx + math.cos(a) * near * 0.8, ny + math.sin(a) * near * 0.8, self.speed() * 1.2, now)
             self.next_follow = now + 0.5
-        if dist > COMBAT['laser_range']:
+        if dist > COMBAT['laser_range'] * SET.multiplier('weapon_range'):     # the panel's weapon range applies to the P.E.T.'s laser too
             if self.shooting:
                 self.stop_shooting()
             return True

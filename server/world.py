@@ -3110,8 +3110,10 @@ class World:
         return int(base * multiplier * r) + flat, int(base * a.get('shield_multiplier', 0) * r)
 
     def laser_range(self):
-        """Laser range: -25% if SL-01 is equipped (on the ship or a drone) (lasers.py); the accumulated charge of Momentum/Stockpile (+5 per charge)."""
-        return int(COMBAT['laser_range'] * LASERS.range_factor(self.lasers() + self.drone_lasers())) + SA.range_bonus(self.p)
+        """Laser range: the panel's weapon range multiplier; -25% if SL-01 is equipped (on the ship or a drone) (lasers.py); the
+        accumulated charge of Momentum/Stockpile (+5 per charge)."""
+        return (int(COMBAT['laser_range'] * SET.multiplier('weapon_range') * LASERS.range_factor(self.lasers() + self.drone_lasers()))
+                + SA.range_bonus(self.p))
 
     def other_ammo(self, kind, empty, need):
         """The strongest ordinary ammo in hand in place of the ammo that ran out -> lootId (laser: AUTO_AMMO order; rocket: by damage, excluding special

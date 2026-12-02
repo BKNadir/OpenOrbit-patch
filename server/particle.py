@@ -475,7 +475,7 @@ class Shot:
             why = 'no ammo'
         elif w.in_peace(*w.hero_pos(now)):
             why = 'safe zone'
-        elif not self.in_range(n, now, C['range']):
+        elif not self.in_range(n, now, C['range'] * SET.multiplier('weapon_range')):
             why = 'out of range'
         if why:
             if not auto:
@@ -559,7 +559,7 @@ class Shot:
             why = 'not enough GSP'
         elif w.in_peace(*w.hero_pos(now)):
             why = 'safe zone'
-        elif not self.in_range(n, now, DR['range']):
+        elif not self.in_range(n, now, DR['range'] * SET.multiplier('weapon_range')):
             why = 'out of range'
         if why:
             if not auto:
