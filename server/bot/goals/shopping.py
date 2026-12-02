@@ -142,6 +142,16 @@ def replaces_flax(drones, loot):
     return loot == 'drone_iris' and drones.get('drone_flax', 0) > 0 and not K.drone_room(drones, loot)
 
 
+def flax_exchange(bot, candidates, currency):
+    """The Iris that replaces one of the pilot's Flax drones, once it can afford it (user request 2026-12-02: pilots kept their Flax and
+    spent on other things first even with all the drone slots full and the uridium of an Iris in hand). None: no Flax, a free drone slot
+    (the Iris is bought alongside, by the normal candidates) or not enough uridium after the pilot's reserve."""
+    drones = bot.k['gear'].get('drone') or {}
+    if not replaces_flax(drones, 'drone_iris'):
+        return None
+    return next((c for c in candidates if c[3] == 'drone_iris' and c[1] == 'U' and currency['U'] >= c[2]), None)
+
+
 def _candidates(bot):
     e = bot.k['gear']
     shield_share = bot.shield_share()
@@ -254,6 +264,9 @@ def candidate(bot):
     efficiency = lambda c: c[0] * PL.misjudge(bot, c[3]) / max(1.0, credit_equiv(c) + 0.25 * wealth) * 1e5     # weak money sense misjudges
     t = PL.thrift(bot)                                     # frugality shifted by the spending style (saver, spender, impulsive)
     wished = None if bot.k.get('savings') else wish(bot)
+    exchange = None if bot.k.get('savings') else flax_exchange(bot, all_candidates, currency)
+    if exchange is not None:              # Flax -> Iris: done as soon as it is affordable, ahead of the ship wish and the other purchases
+        return exchange, wished
     target = next((c for c in all_candidates if c[3] == (bot.k.get('savings') or wished)), None)
     if target is not None:                       # its own chosen saving goal (the agent's save-up tool) or its ship wish: it buys only that
         if currency[target[1]] >= target[2] or (wished and bot.k[{'C': 'credits', 'U': 'uridium'}[target[1]]] >= target[2]):
