@@ -1417,7 +1417,9 @@ class Pet:
             return
         hpx, hpy = w.hero_pos(now)
         far = math.hypot(px - hpx, py - hpy) > 700
-        self.move(tx, ty, self.speed() * (1.5 if far else 1.0), now)
+        pc = getattr(self, 'pilot_collect', None)
+        back = pc[0] if pc and now < pc[2] and self.d.get('gear') == AUTO_LOOT else 1.5     # fork: Auto Mode's collector comes back as fast as it went
+        self.move(tx, ty, self.speed() * (back if far else 1.0), now)
         self.next_follow = now + 0.5
 
     def range_bonus(self):
@@ -1455,8 +1457,11 @@ class Pet:
         rng = self.gear_range(g)
         sx, sy = w.hero_pos(now)
         px, py = self.pos(now)
+        # Auto Mode's collector settings (fork; pilot/tasks/support.pet): speed x the ship's speed, cargo boxes or not; they lapse when the bot stops
+        speed, cargo, until = getattr(self, 'pilot_collect', None) or (1.5, True, 0)
+        boost = speed if now < until else 1.5
         if g == AUTO_LOOT:
-            full = self.p.cargo_free() < 1
+            full = self.p.cargo_free() < 1 or (now < until and not cargo)
             cands = [(h, b) for h, b in w.boxes.items() if not (full and b['tip'] in ('FROM_SHIP', 'CANDY_CARGO', 'TURKEY_CARGO') and not b.get('event')) and not b.get('keyed')
                      and w.pet_can_take(b)]
         else:
@@ -1469,7 +1474,7 @@ class Pet:
             return False
         dist, h, o = min(cands, key=lambda c: c[0])
         self.task = ('box' if g == AUTO_LOOT else 'ore', h)
-        self.move(o['x'], o['y'], self.speed() * 1.5, now)
+        self.move(o['x'], o['y'], self.speed() * boost, now)
         return True
 
     def fight(self, now):

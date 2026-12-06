@@ -93,14 +93,18 @@ def pet(pilot, s, now):
                 pilot.stats.add('spent_uridium', cost)
                 pilot.note('P.E.T. repaired ({0} U).', cost)
         return
+    gear = c['gear']
+    if c['collect'] and act.pet_can_collect():
+        gear = act.PET_COLLECTOR
+        act.pet_collect_opts(c['collect_speed'], c['collect_cargo'], now + PET_SEC * 3)
     if not st['active']:
         if st['relaunch'] or st['fuel'] <= 0:
             return
-        if act.pet_launch(c['gear']):
+        if act.pet_launch(gear):
             pilot.note('P.E.T. launched.')
         else:
             pilot.pet_at = now + PET_FAIL_SEC
         return
-    want = c['low_hp_gear'] if c['low_hp_gear'] and B.hp_pct(s) < c['low_hp_pct'] else c['gear']
+    want = c['low_hp_gear'] if c['low_hp_gear'] and B.hp_pct(s) < c['low_hp_pct'] else gear
     if st['gear'] != want and not act.pet_gear(want):
         pilot.pet_at = now + PET_FAIL_SEC

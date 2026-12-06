@@ -1145,13 +1145,13 @@ function pilBootyList() {
   return box;
 }
 
-PILC.push({ id: 'boxes', tab: ['mode:hunt', 'mode:quest'], order: 30, build: () => pilCard('box', T('Boxes and patrol'), null,
+PILC.push({ id: 'boxes', tab: ['mode:hunt', 'mode:quest', 'mode:gate'], order: 30, build: () => pilCard('box', T('Boxes and patrol'), null,
   h('div', { class: 'row wrap', style: { gap: '14px' } },
     pilCheck('boxes.bonus', T('Bonus boxes')), pilCheck('boxes.cargo', T('Cargo boxes')), pilCheck('boxes.event', T('Event boxes'))),
   h('div', { class: 'row wrap', style: { gap: '14px', marginTop: '10px' } },
     pilCheck('boxes.booty', T('Booty boxes (need a key)')), pilCheck('boxes.buy_keys', T('Buy the missing keys (uridium)')),
     pilCheck('boxes.craft_keys', T('Build the missing keys in the Assembly'), T('With the materials held, or for nothing when the Assembly is free. Tried before buying.'))),
-  pilGet('boxes.booty') ? pilBootyList() : null,
+  pilBootyList(),
   pilFields(field(T('Box distance'), pilNum('box_radius', 0, 20000, 100))),
   pilCheck('roam', T('Patrol the map when there is nothing to do'))) });
 
@@ -1297,7 +1297,10 @@ PILC.push({ id: 'pet', tab: 'support', order: 20, build: () => {
         field(T('Low HP gear'), pilSelect('pet.low_hp_gear', [[0, T('None')], ...opts], Number)),
         field(T('Below (% HP)'), pilNum('pet.low_hp_pct', 0, 100)),
         field(T('Repair up to (U)'), pilNum('pet.repair_max', 0, 10000000, 100))) : pilNoGame(),
-      pilCheck('pet.repair', T('Repair the P.E.T. when it is destroyed'))));
+      pilCheck('pet.repair', T('Repair the P.E.T. when it is destroyed')),
+      pilCheck('pet.collect', T('P.E.T. collects the boxes (automatic collector gear)'), T('In every mode, galaxy gates included; the low HP gear still comes first.')),
+      pilCheck('pet.collect_cargo', T('The P.E.T. takes cargo boxes too')),
+      pilFields(field(T('Collector speed (x the ship)'), pilNum('pet.collect_speed', 1, 20)))));
 } });
 
 PILC.push({ id: 'supply', tab: 'support', order: 30, build: () => pilCard('cart', T('Ammo resupply'),

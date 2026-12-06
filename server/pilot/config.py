@@ -166,6 +166,9 @@ BLOCKS = {
         'low_hp_pct': ('int', 30, 0, 100),
         'repair': ('bool', True),
         'repair_max': ('int', 10000, 0, 10 ** 7),  # uridium per repair
+        'collect': ('bool', False),                # fork: the P.E.T. works as the automatic box collector (its gear) instead of 'gear'
+        'collect_cargo': ('bool', True),           # fork: the collector takes cargo boxes too
+        'collect_speed': ('int', 10, 1, 20),       # fork: the collector flies to the boxes at this many times the ship's speed
     },
     'ore': {                                       # Hunt mode: ore between fights, selling the cargo
         'harvest': ('bool', False),                # harvest ore between fights

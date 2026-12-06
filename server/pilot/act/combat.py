@@ -148,6 +148,18 @@ class Combat:
         pet = self.pet()
         return [g for g, lv, usable in pet.gear_list() if usable] if pet else []
 
+    PET_COLLECTOR = PETM.AUTO_LOOT
+
+    def pet_can_collect(self):
+        """The P.E.T. has the automatic box collector gear (fork)."""
+        return self.PET_COLLECTOR in self.pet_gears()
+
+    def pet_collect_opts(self, speed, cargo, until):
+        """Auto Mode's collector settings on the P.E.T. (pet.collect_step), valid until `until` (they lapse when the bot stops)."""
+        pet = self.pet()
+        if pet is not None:
+            pet.pilot_collect = (speed, cargo, until)
+
     def pet_state(self):
         pet = self.pet()
         if pet is None:
