@@ -336,10 +336,47 @@ class Base:
             return False
         if self.w.p.resource(key) > 0:
             return True
+        if bc.get('craft_keys') and self.key_recipe(key):
+            return True
         if not bc.get('buy_keys'):
             return False
         pr = self.buy_price(key)
         return bool(pr) and pr[0] == 'uridium' and self.money('uridium') >= pr[1]
+
+    def assembly(self):
+        return getattr(self.session, 'assembly', None)
+
+    def key_recipe(self, key):
+        """An Assembly recipe that gives `key` and can be used now: one already building or ready, else one shown in the window, with a
+        use left, not building, whose materials are held (none with the server's assembly_free setting) -> its lootId or None."""
+        import assembly as ASM
+        import inventory as INV
+        a = self.assembly()
+        if a is None:
+            return None
+        mine = [k for k, r in ASM.T.items() if key in r['result']]
+        busy = next((k for k in mine if k in a.st['production']), None)
+        if busy:
+            return busy
+        shown = set(a.visible())
+        for k in sorted(mine, key=lambda k: ASM.T[k]['usage'] != ASM.NO_LIMIT):     # unlimited recipes first (no use spent)
+            if k in shown and a.limit_left(k) != 0 and not a.owns_results(k) and not INV.missing(self.w.p, a.cost(k, 1)):
+                return k
+        return None
+
+    def craft_key(self, key, now=None):
+        """One step toward a key from the Assembly: collect it when ready, else start one -> whether there is one now."""
+        a = self.assembly()
+        k = self.key_recipe(key)
+        if a is None or k is None:
+            return False
+        now = time.time() if now is None else now
+        b = a.st['production'].get(k)
+        if b is None:
+            self.session.send(a.build({'recipeLootId': k, 'amount': 1}), 'auto mode: key assembly')
+        elif now >= b['end_time']:
+            self.session.send(a.collect({'recipeLootId': k}, now), 'auto mode: key assembly')
+        return self.w.p.resource(key) > 0
 
     def buy_key(self, key):
         """One booty key from the shop -> whether there is one now."""
@@ -350,21 +387,21 @@ class Base:
                 self.w.send(msgs)
         return self.w.p.resource(key) > 0
 
-    def collect(self, h, now=None, buy_key=False):
-        """Fly onto box h and take it once there -> whether it was asked for. A booty box without its key in stock: one is bought
-        first when buy_key (fork)."""
+    def collect(self, h, now=None, buy_key=False, craft_key=False):
+        """Fly onto box h and take it once there -> whether it was asked for. A booty box without its key in stock (fork): the key is
+        built in the Assembly on the way (craft_key) or bought (buy_key); the box is asked for once the key is there."""
         now = time.time() if now is None else now
         w = self.w
         b = w.boxes.get(h)
         if b is None:
             return False
+        key = self.booty_key(b.get('tip')) if b.get('keyed') and not w.opening else None
+        has_key = not key or w.p.resource(key) > 0 or (craft_key and self.craft_key(key, now))
         if not self.arrived(b['x'], b['y'], now, W.COMBAT['harvest_distance']):
             self.move_to(b['x'], b['y'], now)
             return False
-        if b.get('keyed') and not w.opening:
-            key = self.booty_key(b.get('tip'))
-            if key and w.p.resource(key) < 1 and not (buy_key and self.buy_key(key)):
-                return False
+        if not has_key and not (buy_key and self.buy_key(key)):
+            return False
         if not w.collect_wish or w.collect_wish[0] != h:
             w.collect({'itemHash': h})
         return True

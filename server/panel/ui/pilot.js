@@ -1149,7 +1149,8 @@ PILC.push({ id: 'boxes', tab: ['mode:hunt', 'mode:quest'], order: 30, build: () 
   h('div', { class: 'row wrap', style: { gap: '14px' } },
     pilCheck('boxes.bonus', T('Bonus boxes')), pilCheck('boxes.cargo', T('Cargo boxes')), pilCheck('boxes.event', T('Event boxes'))),
   h('div', { class: 'row wrap', style: { gap: '14px', marginTop: '10px' } },
-    pilCheck('boxes.booty', T('Booty boxes (need a key)')), pilCheck('boxes.buy_keys', T('Buy the missing keys (uridium)'))),
+    pilCheck('boxes.booty', T('Booty boxes (need a key)')), pilCheck('boxes.buy_keys', T('Buy the missing keys (uridium)')),
+    pilCheck('boxes.craft_keys', T('Build the missing keys in the Assembly'), T('With the materials held, or for nothing when the Assembly is free. Tried before buying.'))),
   pilGet('boxes.booty') ? pilBootyList() : null,
   pilFields(field(T('Box distance'), pilNum('box_radius', 0, 20000, 100))),
   pilCheck('roam', T('Patrol the map when there is nothing to do'))) });

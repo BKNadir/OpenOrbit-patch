@@ -522,7 +522,8 @@ class Pilot:
                 return
             TRAVEL.busy(self)
             self.mode = 'box'
-            act.collect(it['hash'], now, buy_key=(cfg.get('boxes') or {}).get('buy_keys'))     # flies onto the box, takes it there
+            bc = cfg.get('boxes') or {}
+            act.collect(it['hash'], now, buy_key=bc.get('buy_keys'), craft_key=bc.get('craft_keys'))     # flies onto the box, takes it there
             return
         self.box_track = None
         qg = self.quest_goal if MODES.current(self) == 'quest' else None

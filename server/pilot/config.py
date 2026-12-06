@@ -116,7 +116,8 @@ TOP = {
     'boxes': ('block', None, {'bonus': ('bool', True), 'cargo': ('bool', True), 'event': ('bool', True),
                               'booty': ('bool', False),          # fork: booty boxes that take a key (loot.py), with a key in stock
                               'booty_types': ('strs', [], 40),   # fork: the booty box types to take (loot.BOXES keys); empty: all of them
-                              'buy_keys': ('bool', False)}),     # fork: no key in stock: buy one at the shop (uridium) when it sells it
+                              'buy_keys': ('bool', False),       # fork: no key in stock: buy one at the shop (uridium) when it sells it
+                              'craft_keys': ('bool', False)}),   # fork: no key in stock: build one in the Assembly (materials held, or Assembly free)
     'laser_ammo': ('fn', '', _laser_ammo),         # lootId selected when the bot starts; empty: keep the current ammo
     'rockets': ('bool', True),                     # fire the selected rocket at the target each time it is ready (rocket range)
     'rocket_ammo': ('fn', '', _rocket_ammo),       # rocket selected when the bot starts; empty: keep the current one
