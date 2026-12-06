@@ -19,6 +19,17 @@ class Gates:
             return None
         return next((g for g in self.w.gates if g.get('gate') and not g.get('exit')), None)
 
+    def portal_near(self, now):
+        """The portal of this map nearest the ship (not hidden) -> the gate dict or None (fork: the ship waits there between waves)."""
+        hx, hy = self.w.hero_pos(now)
+        gs = [g for g in self.w.gates if not g.get('hidden')]
+        return min(gs, key=lambda g: (g['x'] - hx) ** 2 + (g['y'] - hy) ** 2) if gs else None
+
+    def pet_collecting(self):
+        """The P.E.T. is out with the automatic box collector gear (fork)."""
+        st = self.pet_state()
+        return bool(st) and st['active'] and st['gear'] == self.PET_COLLECTOR
+
     def jump_from(self, g):
         """Jump through portal g once the ship is close enough (World.near_gate, set by the world loop)."""
         return self.w.near_gate == g['gateId'] and self.w.jump()

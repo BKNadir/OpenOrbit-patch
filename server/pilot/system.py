@@ -39,6 +39,7 @@ IGNORE_SEC = 60               # a target that took no damage is left alone this 
 BOX_PROGRESS = 100            # getting this much closer to the box restarts its BOX_SEC timer
 BOX_SEC = 20                  # flying to the same box this long without taking it: the box is skipped
 BOX_IGNORE_SEC = 300
+PORTAL_WAIT_REACH = 300       # fork: waiting this close to the portal
 TRAIL = 300                   # the ship's trail on the panel's map: one point a second (5 minutes)
 TRAIL_STEP = 40               # a new point only after this many units of flight
 MARKS = 60                    # where aliens were destroyed / the ship died, on this map
@@ -461,8 +462,11 @@ class Pilot:
                 self.mode = label
             return bool(label) or not self.cfg['enabled']
 
+        pet_works = self.cfg['pet']['enabled'] and self.cfg['pet']['collect'] and act.pet_collecting()     # fork: only the P.E.T. collects
+
         def hunt():
-            return B.decide(s, cfg, self.target, hunt=MODES.allows(self, 'hunt'), boxes=MODES.allows(self, 'boxes'), defend=cfg['defend'])
+            return B.decide(s, cfg, self.target, hunt=MODES.allows(self, 'hunt'), boxes=MODES.allows(self, 'boxes') and not pet_works,
+                            defend=cfg['defend'])
 
         if not cfg['clear_path']:
             if errand():
@@ -536,6 +540,15 @@ class Pilot:
             if not act.jump_from(g):
                 act.move_to(g['x'], g['y'], now)
             return
+        if pet_works and act.in_gate() and not s['npcs']:
+            # fork: in a gate between two waves (no alien left on the map, the next one not there yet), the ship waits at the nearest portal
+            # while the P.E.T. collects, instead of patrolling; once the wave is over it jumps to the next one at once (above)
+            p = act.portal_near(now)
+            if p is not None:
+                if not act.arrived(p['x'], p['y'], now, PORTAL_WAIT_REACH):
+                    act.move_to(p['x'], p['y'], now)
+                self.mode = 'idle'
+                return
         if ECON.harvest(self, s, cfg, now):
             TRAVEL.busy(self)
             self.mode = 'ore'
