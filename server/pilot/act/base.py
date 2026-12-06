@@ -77,7 +77,12 @@ class Base:
         mines = self.mine_zones(now)
         boxes = []
         steal = cfg.get('steal')
+        bc = cfg.get('boxes') or {}
         for h, b in w.boxes.items():
+            if b.get('keyed'):                                # a booty box: only with a key, or one the bot may buy (fork)
+                if w.own(b) and bc.get('booty') and self.booty_ok(b.get('tip'), bc) and not WALLS.in_zone(b['x'], b['y'], mines):
+                    boxes.append(dict(hash=h, x=b['x'], y=b['y'], kind='booty'))
+                continue
             tag = b.get('owner_tag')
             stolen = steal and tag is not None and not w.own_tag(tag) and b.get('tip') in self.cargo_box_types()    # a steal quest
             if (not w.own(b) and not stolen) or b.get('keyed'):
@@ -311,8 +316,43 @@ class Base:
         ordered = bool(self.sent) and math.hypot(self.sent[-1][0] - x, self.sent[-1][1] - y) < SAME_POINT    # sent there, now stopped
         return ordered and d <= reach and self.w.hero.t1 <= now
 
-    def collect(self, h, now=None):
-        """Fly onto box h and take it once there -> whether it was asked for."""
+    # ------------------------------------------------------------ booty boxes (fork)
+    @staticmethod
+    def booty_catalog():
+        """The booty box types for the panel: [{tip, name, key}]."""
+        import loot as LOOT
+        return [dict(tip=k, name=b.get('name', k), key=b['key']) for k, b in LOOT.BOXES.items()]
+
+    def booty_key(self, tip):
+        import loot as LOOT
+        b = LOOT.BOXES.get(tip)
+        return b['key'] if b else None
+
+    def booty_ok(self, tip, bc):
+        """Booty box `tip` may be taken with the Boxes settings `bc`: a chosen type, and a key in stock or one to buy (buy_keys, sold
+        at the shop for uridium the pilot has)."""
+        key = self.booty_key(tip)
+        if key is None or (bc.get('booty_types') and tip not in bc['booty_types']):
+            return False
+        if self.w.p.resource(key) > 0:
+            return True
+        if not bc.get('buy_keys'):
+            return False
+        pr = self.buy_price(key)
+        return bool(pr) and pr[0] == 'uridium' and self.money('uridium') >= pr[1]
+
+    def buy_key(self, key):
+        """One booty key from the shop -> whether there is one now."""
+        s = self.shop()
+        if s is not None:
+            msgs = s.buy(key, 1, quick=True)
+            if msgs:
+                self.w.send(msgs)
+        return self.w.p.resource(key) > 0
+
+    def collect(self, h, now=None, buy_key=False):
+        """Fly onto box h and take it once there -> whether it was asked for. A booty box without its key in stock: one is bought
+        first when buy_key (fork)."""
         now = time.time() if now is None else now
         w = self.w
         b = w.boxes.get(h)
@@ -321,6 +361,10 @@ class Base:
         if not self.arrived(b['x'], b['y'], now, W.COMBAT['harvest_distance']):
             self.move_to(b['x'], b['y'], now)
             return False
+        if b.get('keyed') and not w.opening:
+            key = self.booty_key(b.get('tip'))
+            if key and w.p.resource(key) < 1 and not (buy_key and self.buy_key(key)):
+                return False
         if not w.collect_wish or w.collect_wish[0] != h:
             w.collect({'itemHash': h})
         return True

@@ -1124,9 +1124,33 @@ PILC.push({ id: 'areas', tab: ['mode:hunt', 'mode:quest', 'mode:mining'], order:
   T('Draw them on the map above. In the work area the ship hunts, collects and patrols; it never enters an area to avoid. One set per map.'),
   h('div', { class: 'pil-areas-box' })) });
 
+// Booty box types to take (fork): all ticked = an empty list (every type, new ones too).
+function pilBootyList() {
+  const all = (PIL.cat.booty || []).map(b => b.tip);
+  if (!all.length) return pilNoGame();
+  const box = h('div', { class: 'row wrap', style: { gap: '10px', margin: '8px 0 12px' } });
+  const draw = () => {
+    const cur = pilGet('boxes.booty_types') || [];
+    box.replaceChildren(h('div', { class: 'lbl', style: { width: '100%' } }, T('Booty boxes to take')),
+      ...(PIL.cat.booty || []).map(b => h('label', { class: 'pil-check', title: itemName(b.key) },
+        h('input', { type: 'checkbox', checked: !cur.length || cur.includes(b.tip), onchange: e => {
+          const base = cur.length ? cur : all;
+          let list = e.target.checked ? all.filter(t => t === b.tip || base.includes(t)) : base.filter(t => t !== b.tip);
+          if (list.length === all.length) list = [];
+          if (!e.target.checked && !list.length) { e.target.checked = true; return; }     // at least one type
+          pilSet('boxes.booty_types', list).then(draw);
+        } }), h('span', null, T(b.name)))));
+  };
+  draw();
+  return box;
+}
+
 PILC.push({ id: 'boxes', tab: ['mode:hunt', 'mode:quest'], order: 30, build: () => pilCard('box', T('Boxes and patrol'), null,
   h('div', { class: 'row wrap', style: { gap: '14px' } },
     pilCheck('boxes.bonus', T('Bonus boxes')), pilCheck('boxes.cargo', T('Cargo boxes')), pilCheck('boxes.event', T('Event boxes'))),
+  h('div', { class: 'row wrap', style: { gap: '14px', marginTop: '10px' } },
+    pilCheck('boxes.booty', T('Booty boxes (need a key)')), pilCheck('boxes.buy_keys', T('Buy the missing keys (uridium)'))),
+  pilGet('boxes.booty') ? pilBootyList() : null,
   pilFields(field(T('Box distance'), pilNum('box_radius', 0, 20000, 100))),
   pilCheck('roam', T('Patrol the map when there is nothing to do'))) });
 

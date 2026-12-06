@@ -522,7 +522,7 @@ class Pilot:
                 return
             TRAVEL.busy(self)
             self.mode = 'box'
-            act.collect(it['hash'], now)               # flies onto the box, takes it there
+            act.collect(it['hash'], now, buy_key=(cfg.get('boxes') or {}).get('buy_keys'))     # flies onto the box, takes it there
             return
         self.box_track = None
         qg = self.quest_goal if MODES.current(self) == 'quest' else None
@@ -640,7 +640,7 @@ class Pilot:
                     if now - self.catalog_at >= CATALOG_SEC or not self.catalog:
                         self.catalog_at = now
                         self.catalog = dict(maps=act.map_list(), gates=act.gates_catalog(), quests=act.active_quests(),
-                                            **act.combat_catalog(), **act.economy_catalog())
+                                            booty=act.booty_catalog(), **act.combat_catalog(), **act.economy_catalog())
             except Exception:
                 self.log('   auto mode: status error\n%s' % traceback.format_exc())
         out['catalog'] = self.catalog

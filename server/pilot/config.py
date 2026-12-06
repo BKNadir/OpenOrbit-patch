@@ -113,7 +113,10 @@ TOP = {
     'priority': ('fn', {}, _aliens),               # map id (text) -> type keys taken first when one is around (the map's star in the panel)
     'zones': ('fn', {}, _zones),                   # map id (text) -> the work area and the areas to avoid drawn on the map
     'stuck_sec': ('int', 20, 0, 600),              # the target lost no HP / shield for this long: left alone for a while (0: never)
-    'boxes': ('block', None, {'bonus': ('bool', True), 'cargo': ('bool', True), 'event': ('bool', True)}),
+    'boxes': ('block', None, {'bonus': ('bool', True), 'cargo': ('bool', True), 'event': ('bool', True),
+                              'booty': ('bool', False),          # fork: booty boxes that take a key (loot.py), with a key in stock
+                              'booty_types': ('strs', [], 40),   # fork: the booty box types to take (loot.BOXES keys); empty: all of them
+                              'buy_keys': ('bool', False)}),     # fork: no key in stock: buy one at the shop (uridium) when it sells it
     'laser_ammo': ('fn', '', _laser_ammo),         # lootId selected when the bot starts; empty: keep the current ammo
     'rockets': ('bool', True),                     # fire the selected rocket at the target each time it is ready (rocket range)
     'rocket_ammo': ('fn', '', _rocket_ammo),       # rocket selected when the bot starts; empty: keep the current one
