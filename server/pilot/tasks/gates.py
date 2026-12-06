@@ -1,5 +1,5 @@
 """Galaxy gates end to end (pilot.json gates): the chosen gate is built in the Galaxy Gate Generator when its parts are missing (spins:
-the free energy first, then uridium within build_budget per session), prepared, lives are bought up to min_lives (within life_budget),
+the free energy first, then uridium within build_budget per session and at most spin_max_price U a spin), prepared, lives are bought up to min_lives (within life_budget),
 the ship flies to the gate's portal on X-1 and jumps in; inside, the waves are fought and the next wave's portal is taken
 (system.fight_or_collect). After a death the bot repairs at the base (tasks/recover) and goes back in. When the gate is completed (or cannot
 be played: not built, no life, no route) the mode ends (Pilot.mode_end: its 'then', stop or another mode); with repeat a completed gate
@@ -31,9 +31,19 @@ def lives(pilot, key):
     return bool(info) and info['lives'] > 0
 
 
-def build_left(pilot):
-    """Uridium left for gate spins in this session."""
-    return max(0, pilot.cfg['gates']['build_budget'] - pilot.stats['spent_uridium_build'])
+UNLIMITED = 10 ** 12
+
+
+def build_left(pilot, price):
+    """Uridium left for gate spins at `price` U a spin in this session. spin_max_price (fork): above it no uridium spin at all; at or
+    below it, build_budget 0 means no budget (only the uridium the pilot has)."""
+    c = pilot.cfg['gates']
+    cap = c.get('spin_max_price', 0)
+    if cap and price > cap:
+        return 0
+    if cap and not c['build_budget']:
+        return UNLIMITED
+    return max(0, c['build_budget'] - pilot.stats['spent_uridium_build'])
 
 
 def build(pilot, key):
@@ -41,7 +51,7 @@ def build(pilot, key):
     act = pilot.act
     info = act.gate_info(key)
     while info and not info['built'] and info['producible']:
-        n = min(SPINS, info['energy'] + build_left(pilot) // max(1, info['spin_price']))
+        n = min(SPINS, info['energy'] + build_left(pilot, info['spin_price']) // max(1, info['spin_price']))
         if n <= 0 or (n > info['energy'] and act.money('uridium') < (n - info['energy']) * info['spin_price']):
             break
         paid = act.gate_spin(key, n)
@@ -61,7 +71,7 @@ def can_build(pilot, key):
         return False
     if info['ready'] or info['built']:
         return True
-    return info['producible'] and (info['energy'] > 0 or build_left(pilot) >= info['spin_price'] <= pilot.act.money('uridium'))
+    return info['producible'] and (info['energy'] > 0 or build_left(pilot, info['spin_price']) >= info['spin_price'] <= pilot.act.money('uridium'))
 
 
 def run(pilot, s, now, key, end):

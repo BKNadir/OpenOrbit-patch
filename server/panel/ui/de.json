@@ -3327,6 +3327,8 @@
 "losing the ship": "das Schiff verlieren",
 "mines to lay": "Minen legen",
 "Build budget (U)": "Baubudget (U)",
+"Max spin price (U, 0: off)": "Max. Preis pro Drehung (U, 0: aus)",
+"Max spin price: the generator is spun with uridium only while a spin costs this much or less (for example 80 U with the Premium, weekend or shop discounts). With a price set, a build budget of 0 means no limit other than the uridium you have.": "Max. Preis pro Drehung: Der Generator wird nur mit Uridium gedreht, solange eine Drehung höchstens so viel kostet (zum Beispiel 80 U mit Premium-, Wochenend- oder Shop-Rabatt). Mit einem festgelegten Preis bedeutet ein Baubudget von 0 keine Grenze außer deinem Uridium.",
 "Leave the gate at (lives, 0: never)": "Tor verlassen bei (Leben, 0: nie)",
 "The gate's lives fell to the limit set: the gate is kept for later.": "Die Leben des Tors sind auf das gesetzte Limit gefallen: das Tor bleibt für später.",
 "The file is not a valid zip.": "Die Datei ist kein gültiges ZIP.",

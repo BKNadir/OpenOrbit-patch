@@ -3327,6 +3327,8 @@
 "losing the ship": "потерять корабль",
 "mines to lay": "поставить мины",
 "Build budget (U)": "Бюджет постройки (U)",
+"Max spin price (U, 0: off)": "Макс. цена вращения (U, 0: выкл.)",
+"Max spin price: the generator is spun with uridium only while a spin costs this much or less (for example 80 U with the Premium, weekend or shop discounts). With a price set, a build budget of 0 means no limit other than the uridium you have.": "Макс. цена вращения: генератор вращается за уридиум, только пока вращение стоит столько или меньше (например, 80 U со скидками Премиум, выходных или магазина). Если цена задана, бюджет постройки 0 означает отсутствие лимита, кроме вашего уридиума.",
 "Leave the gate at (lives, 0: never)": "Покинуть врата при (жизни, 0: никогда)",
 "The gate's lives fell to the limit set: the gate is kept for later.": "Жизни врат упали до заданного предела: врата сохранены на потом.",
 "The file is not a valid zip.": "Файл не является корректным zip-архивом.",
