@@ -288,6 +288,9 @@ DRW_REQUESTS = ('MiniClientRewardClaimRequest', 'MonthlyDeluxeClaimRequest', 'Cl
 POPUP_MSGS = {'DisplayOfferCommand', 'HintWindowAddComand', 'HintWindowListInitCommand', 'DailyLoginRewardDayCommand',
               'MonthlyDeluxeInfoCommand', 'CommandCenterDontShowInfoCommand', 'SeasonPassStatusCommand',
               'SeasonPassMissionInfoCommand', 'SeasonPassRewardInfoCommand'}
+# the Season Pass data does not open the window, only SeasonPassStatusCommand.showTips does (SeasonPassEventModel.SeasonPassStatus ->
+# UIMainCenterNewSystem.InitWindows): with pop-ups hidden the data still goes with showTips off, else the window opened from the menu stayed empty
+SEASON_DATA = {'SeasonPassStatusCommand', 'SeasonPassMissionInfoCommand', 'SeasonPassRewardInfoCommand'}
 # windows whose data does not open the window, that open from the layout (maximized) at login: Mini Client reward (MiniClientRewardInfoCommandHandler
 # only writes the data). When the data was filtered the window opened empty (H155): the data always goes, the window goes closed
 POPUP_WINDOWS = {'miniclient_reward'}
@@ -301,7 +304,7 @@ def no_popups(msgs):
     """Filters out the windows that open on their own at login. Command Center: if the client's CommandCenterDontShowInfoCommand.inspected
     comes false it opens the window (CommandCenterDontShowInfoCommandHandler); true is always sent, it can still be opened from the menu."""
     popups = NO_POPUPS or SET.get('no_ads')                                                  # option or the panel's setting
-    drop = PAYMENT_POPUPS | (POPUP_MSGS if popups else set())
+    drop = PAYMENT_POPUPS | ((POPUP_MSGS - SEASON_DATA) if popups else set())
     out = []
     for n, f in msgs:
         if n in drop and n != 'CommandCenterDontShowInfoCommand':
@@ -313,6 +316,8 @@ def no_popups(msgs):
                         it['maximized'] = False
         if n == 'CommandCenterDontShowInfoCommand':
             f = dict(f, inspected=True)
+        if n == 'SeasonPassStatusCommand' and popups:
+            f = dict(f, showTips=False)
         out.append((n, f))
     return out
 
@@ -361,7 +366,8 @@ class Session:
         self.map_pending = False     # ShipInitializationCommand was sent; when the map loads (ReadyRequest) the ready bundle + world
         self.ready_n = 0             # number of ReadyRequests answered (1: first login; the later ones are map loads)
         self.world = None
-        self.secrets = set()         # the session key in LoginRequest: the old text protocol carries it too ("S|CFG|2|<user>|<key>")
+        self.logout_timer = None     # (bind sets it again) a connection closed before its login also cancels it in run
+        self.secrets = set()        # the session key in LoginRequest: the old text protocol carries it too ("S|CFG|2|<user>|<key>")
         self.profile = None
         self.guest = None          # the guest's record on the friend server (multiplayer.Guest); None for the server's own player
         self.local = None            # the extra player of the multi-client (multiplayer.LocalPlayer)
@@ -824,8 +830,8 @@ class Session:
             if group:
                 if group not in passes:               # what stays in the bundle (windows come out on a map change and with --reklamsiz)
                     passes.add(group)
-                    out += [m for m in {'season': self.season, 'ticket': self.ticket, 'reward': self.reward}[group].login_msgs()
-                            if m[0] in present or PASS_LOGIN.get(m[0]) != group]
+                    out += no_popups([m for m in {'season': self.season, 'ticket': self.ticket, 'reward': self.reward}[group].login_msgs()
+                                      if m[0] in present or PASS_LOGIN.get(m[0]) != group])     # (showTips off with pop-ups hidden)
                 continue
             code = str(f.get('message', '')).split('|')[2:3] if n == 'LegacyModule' else []
             if code and code[0] in LOOT.CODES:          # HUD counters of the loot keys (all 0 in the record; loot.py)
@@ -1019,7 +1025,7 @@ class Session:
             userId=p.user_id, typeId=(direction and YM.ship(p)) or g.get('typeId', 'ship_liberator'), expansionStage=p.d.get('expansion_stage', 1),
             clanTag=pl.get('clanTag', ''), userName=pl.get('userName', ''), x=x, y=y, factionId=pl.get('factionId', 0),
             clanId=pl.get('clanId', 0), dailyRank=YM.BADGE if direction else pl.get('dailyRank', 0), warnBox=False, clanDiplomacy=world.mod('ClanRelationModule', type=0),
-            galaxyGatesDone=GALAXY.rings(p), useSystemFont=pl.get('useSystemFont', True), npc=False, cloaked=False,
+            galaxyGatesDone=GALAXY.rings(p), useSystemFont=pl.get('useSystemFont', True), npc=False, cloaked=p.cloaked(),
             motherShipId=0, positionIndex=0, designSet='', modifier=[], minimapStrategyModule=world.mod('MinimapStrategyModule', minimapStrategy=0),
             specialNpcType=''))
         return [create] + self.achievement.title_msgs() + self.shop.drone_msgs() + [self.shop.module_update()]
@@ -1035,11 +1041,17 @@ class Session:
         if name == 'VersionRequest':
             self.send([('VersionCommand', {'version': f['version'], 'equal': True})])
         elif name == 'LoginRequest':
+            if self.profile is None and not CO.is_open():      # single player: a second client of the pilot takes over the first one
+                for old in [s for s in list(SESSIONS) if s is not self and s.profile is PROFILE]:
+                    old.hand_over()                            # (two worlds used to change one profile; the friend server does it in bind_login)
+                self.bind(PROFILE)                             # at its login, not when the TCP connection opens (handle)
             if self.profile is None and not self.bind_login(f):
                 self.close()
                 return
             self.revive_on_login()
             RT.daily_rank(self.profile)                     # daily rank (ShipInitializationCommand.dailyRank)
+            self.shop.apply_stats()     # speed, HP, shield and cargo from today's values (the panel's ship speed, shield ... multipliers may have
+            #                             changed since the last session: the save kept the old ones until the next change in the hangar)
             self.send(self.with_quests(login_batch('entry', profile=self.profile)), 'login bundle')
             self.map_pending = True
         elif name == 'ReadyRequest' and (self.map_pending or (w and w.reload_pending)):
@@ -1375,9 +1387,6 @@ class Session:
 
     def run(self):
         log('connect %s' % (self.addr,))
-        if self.profile is PROFILE and not CO.is_open():   # single player: a second client of the pilot takes over the first one
-            for old in [s for s in list(SESSIONS) if s is not self and s.profile is PROFILE]:
-                old.hand_over()                            # (two worlds used to change one profile; the friend server does it in bind_login)
         fr = P.Framer(client_side=True)
         last_save = time.time()
         try:
@@ -1399,7 +1408,7 @@ class Session:
                             raise
                         except Exception:
                             log('   request error (%s):\n%s' % (name, traceback.format_exc()))
-                    if time.time() - last_save > 10:
+                    if time.time() - last_save > 10 and self.profile is not None:
                         last_save = time.time()
                         self.play_time()
                         save_profile(self.profile)
@@ -1484,8 +1493,8 @@ class Session:
 def handle(c, addr):
     """New connection. On the friend server (--multiplayer) the first bytes are looked at first: if HTTP, the guest's account submission
     (multiplayer.http), otherwise the game client (its player becomes known at login; with a send queue)."""
-    if not CO.is_open():
-        Session(c, addr).run()
+    if not CO.is_open():         # the player at its LoginRequest: a local program probing port 8081 (Razer Synapse's RazerAppEngine, player's
+        Session(c, addr, wait=True).run()       # log 2026-11-30) took the profile's hooks and cut the playing client with "Connection lost"
         return
     try:
         c.settimeout(20)

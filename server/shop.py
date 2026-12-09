@@ -234,7 +234,7 @@ RES_REPLACEMENT = {'drone_have_max': ('items_drone_have_max', {}),
 
 
 # resources that are ingredients in Assembly recipes (those sold in the shop: Prismatic Socket, Nano Case ...; assembly.py)
-ASSEMBLY_PARTS = {l for r in json.load(open(os.path.join(HERE, 'data', 'recipes.json'), encoding='utf8'))['recipes'].values()
+ASSEMBLY_PARTS = {l for r in DATA.load('recipes.json')['recipes'].values()
                   for l in r['parts'] if l.startswith('resource_')}
 STAT_TABLES = (('lasers', 'damage'), ('shield_generators', 'shield'), ('speed_generators', 'speed'))
 # no effect, not sold (hidden in the shop): the Radar CPU (diplomacy colors: bot players). The Serum CPU cures IM-01 infection
@@ -320,6 +320,16 @@ def copy(x):
     return json.loads(json.dumps(x))
 
 
+# a purchase limit with its countdown (limitType 1: Luminaflux Alloy 1000, the Echo keys) belongs to its own product: a row copied from it
+# for another item gets none (the 69 extra-shop rows on the Luminaflux template showed "Limit 1000/1000" and the client cut purchases to it)
+NO_LIMIT = dict(limitType=0, limitMax=0, limitAmount=0, expiresSeconds=0)
+
+
+def template_copy(tpl, **fields):
+    """A shop row for another item made from tpl: the template's look and options, its own fields, without the template's limit."""
+    return dict(copy(tpl), **NO_LIMIT, **fields)
+
+
 def catalog(replies):
     """Standard shop catalog (the panel's World Editor; no profile, no world): category -> [{lootId, price, currency ('C' | 'U'),
     fixed (priced by its own rule: drones, P.E.T. products with levels, G-HP1, fuel)}]."""
@@ -397,7 +407,7 @@ class Shop:
                 if tpl and x['lootId'] not in self.catalog:
                     is_credit = 'credits' in x                    # credit row (Liberator 40,000 C: player request 2026-10-30)
                     amount = x['credits'] if is_credit else x['uridium']
-                    it = dict(copy(tpl), lootId=x['lootId'], price=[float(amount)], currency='virtual' if is_credit else 'real', isPaymentItem=0,
+                    it = template_copy(tpl, lootId=x['lootId'], price=[float(amount)], currency='virtual' if is_credit else 'real', isPaymentItem=0,
                               cost='{:,} {}'.format(amount, 'C.' if is_credit else 'U.'))
                     lst['itemList'].append(it)
                     self.catalog[x['lootId']] = it
@@ -407,7 +417,7 @@ class Shop:
         lst, tpl = self.lists.get('petgear'), self.catalog.get('ammunition_rocketlauncher_ubr-100')
         if lst and tpl and PET_FUEL not in self.catalog:
             f = PETM.PET['fuel_buy']
-            it = dict(copy(tpl), lootId=PET_FUEL, category='petgear', price=[f['uridium'] / f['count']], currency='real',
+            it = template_copy(tpl, lootId=PET_FUEL, category='petgear', price=[f['uridium'] / f['count']], currency='real',
                       cost='{:g} U.'.format(f['uridium'] / f['count']))
             lst['itemList'].append(it)
             self.catalog[PET_FUEL] = it
@@ -2574,7 +2584,9 @@ class Shop:
         n = int(n)
         if str(n) not in ship['configs']:
             return []
-        if n != 1 and ((self.p.d.get('pve') or {}).get('astral') or {}).get('run'):     # forum 162090: in Astral only Config 1
+        # forum 162090: in Astral only Config 1. Only while inside the run (rented ship active): a run left without ending it kept Config 2 of the
+        # player's own ship closed until they went back in and died (player report 2026-11-29)
+        if n != 1 and (((self.p.d.get('pve') or {}).get('astral') or {}).get('run') or {}).get('inside'):
             self.log('   Astral: Config %d is closed' % n)
             return [legacy('0|S|CFG|1')]
         now = time.time()

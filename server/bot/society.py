@@ -81,6 +81,7 @@ def update(bot):
     c, u = k['credits'], k['uridium']          # read once: the copy and the mark must agree (an earn in between was taken back next time)
     pl.update(userName=bot.name, factionId=bot.company, level=k['level'], ep=k['ep'], honourPoints=k['honor'], credits=c, uridium=u,
               dailyRank=k['rank'])
+    p.d['rank'] = {'history': rank_history(bot)}
     bot._fmt_money = (c, u)
     bot._profile_t = time.time()
     ship = k['gear']['ship']
@@ -93,6 +94,21 @@ def update(bot):
     p.d['position'].update(mapId=bot.game_map, x=int(k.get('x') or 0), y=int(k.get('y') or 0))
     p.d['drones'] = [dict(lootId=loot, level=1, uid=i) for i, (loot, n) in
                       enumerate((l, n) for l, n in k['gear'].get('drone', {}).items() for _ in range(n))]
+
+
+def rank_history(bot, now=None):
+    """The bot's daily record for the Hall of Fame's weekly, climbers and monthly lists (ranks._since reads profile 'rank' 'history', like the
+    player's ranks.daily_rank): the first values seen each day, kept in the bot's save. Without it those lists took the bot's whole EP and honor as
+    its gain (player report 2026-11-30). Only EP and honor (the lists' Top user value is EP/1000 + honor/100, not rank points) and 31 days (the
+    monthly list looks 30 days back): 500 bots' save grew 60% with 40 days of three values. A new dict replaces the old one rather than changing
+    it, as this runs outside the bot lock while the save dumps bot.k under it."""
+    import ranks as RT
+    h = bot.k.get('rank_history') or {}
+    day = RT.today(now)
+    if day not in h:
+        h = dict(sorted(h.items())[-30:], **{day: dict(ep=int(bot.k['ep']), honor=int(bot.k['honor']))})
+        bot.k['rank_history'] = h
+    return h
 
 
 def npc_rank_points(tip):

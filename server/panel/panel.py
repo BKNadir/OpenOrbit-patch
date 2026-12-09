@@ -65,7 +65,7 @@ PORT = 8077
 UI_DIR = os.path.join(PANEL_DIR, 'ui')
 TEMPLATES = os.path.join(PTH.SAVE, 'settings_templates.json')
 BROWSER_PROFILE = os.path.join(os.environ.get('LOCALAPPDATA') or PTH.SAVE, 'DarkOrbitPanel', 'browser')
-LOGS = ('gs.log', 'http.log', 'client.log', 'game_console.log', 'web_console.log', 'panel.log', 'errors.log', 'unknown.log') + (
+LOGS = ('gs.log', 'http.log', 'client.log', 'memory.log', 'game_console.log', 'web_console.log', 'panel.log', 'errors.log', 'unknown.log') + (
     () if os.name == 'nt' else ('wine.log',))      # Linux and macOS: output of Wine / Proton (processes.open_client)
 EXTRA_LOG = re.compile(r'client_[a-z0-9_]{1,40}\.log')          # logs of the multi-client's extra clients (multi_client.py)
 HEARTBEAT_SEC = 180                      # if the browser window cannot be watched: if this many requests do not arrive the window is considered closed (monotonic:
@@ -261,6 +261,13 @@ def client_folder():
     if time.monotonic() - _AUTO['at'] > POLL_CACHE_SEC:
         _AUTO.update(at=time.monotonic(), folder=IST.resolve(None))
     return _AUTO['folder']
+
+
+def log_path(name):
+    """Where a log of the Logs page is: save/logs, except memory.log, which the client's plugin writes in its own folder (plugin/MemoryGuard.cs)."""
+    if name == 'memory.log':
+        return os.path.join(client_folder() or ROOT, 'BepInEx', 'openorbit', 'memory.log')
+    return os.path.join(PTH.LOGS, name)
 
 
 # ------------------------------------------------------------------ in-game menus (Shop)
@@ -1651,6 +1658,10 @@ def world_get(path, q):
             return WLD.auction(did)
         if section == 'boxes':
             return WLD.boxes(did)
+        if section == 'assembly':
+            ingredients, results = WLD.recipe_items()
+            return {'recipes': WLD.assembly(did), 'ingredients': ingredients, 'results': results,
+                    'max_parts': WLD.RECIPE_PARTS_MAX, 'max_results': WLD.RECIPE_RESULTS_MAX}
         if section == 'gates':
             return {'gates': WLD.gates(did)}
         if section == 'economy':
@@ -1813,7 +1824,7 @@ def bot_post(path, b):
             raise Error(_('Unknown request.'))
         if b.get('address') and not re.fullmatch(r'https?://\S+', str(b['address']).strip()):
             raise Error(_('The address must start with http:// or https://.'))
-        PRV.save(b['uid'], b.get('address'), b.get('model'), b.get('key'))
+        PRV.save(b['uid'], b.get('address'), b.get('model'), b.get('key'), player_model=b.get('player_model'))
         return bot_get('/api/bot/llm', {})
     if path == '/api/bot/llm/models':
         try:
@@ -1947,14 +1958,14 @@ def h_get(path, q):
         name = q.get('name', 'gs.log')
         if name not in LOGS and not EXTRA_LOG.fullmatch(name):
             raise Error(_('Unknown log.'))
-        p = os.path.join(PTH.LOGS, name)
+        p = log_path(name)
         try:
             n = min(5000, max(50, int(q.get('row', 400))))
         except ValueError:
             raise Error(_('Invalid value: %s', 'row'))
         return {'name': name, 'exists': os.path.isfile(p), 'size': os.path.getsize(p) if os.path.isfile(p) else 0,
-                'lines': PR.tail(p, n), 'entries': [{'name': g, 'size': os.path.getsize(os.path.join(PTH.LOGS, g))
-                                                       if os.path.isfile(os.path.join(PTH.LOGS, g)) else None}
+                'lines': PR.tail(p, n), 'entries': [{'name': g, 'size': os.path.getsize(log_path(g))
+                                                       if os.path.isfile(log_path(g)) else None}
                                                       for g in LOGS + extra_logs()]}
     if path == '/api/client/download_status':              # state of the client download (client_download.py)
         return DL.state()
@@ -2378,7 +2389,7 @@ def h_post(path, b):
         if name not in LOGS and not EXTRA_LOG.fullmatch(str(name or '')):
             raise Error(_('Unknown log.'))
         try:
-            open(os.path.join(PTH.LOGS, name), 'w').close()
+            open(log_path(name), 'w').close()
         except OSError:
             raise Error(_('The log is open in a server right now; stop the server and try again.'))
         return {}
@@ -2389,6 +2400,10 @@ def h_post(path, b):
         if what in ('record', 'backup'):
             sid = slot_arg(b)
             p = SAV.dir(sid) if what == 'record' else SAV.backup_dir(sid)
+            os.makedirs(p, exist_ok=True)
+            open_folder(p)
+        elif what == 'logs' and b.get('name') in LOGS:              # the shown log's own folder (memory.log is in the client's)
+            p = os.path.dirname(log_path(b['name']))
             os.makedirs(p, exist_ok=True)
             open_folder(p)
         elif what in paths:
