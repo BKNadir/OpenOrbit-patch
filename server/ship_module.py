@@ -152,6 +152,20 @@ def list_cmd(p, reset=False):
                                                  isDiscountRunning=False, shardCommand=shard_cmd(p)))
 
 
+
+def adapt(p, iid, ship_loot):
+    """Fitting an unstable module on a ship it does not fit adds that ship to its rolled ships (fork, user request 2026-12-13)
+    -> whether it fits now. Modules with fixed ships (not unstable) are left as they are."""
+    loot = p.d['items'].get(str(iid))
+    if not loot or not unstable(loot) or not (ITEMS.get(ship_loot) or {}).get('slots'):
+        return False
+    rec = state(p, iid)
+    if ship_loot not in rec['ships']:
+        rec['ships'] = sorted(set(rec['ships']) | {ship_loot})
+        p.dirty = True
+    return True
+
+
 # ------------------------------------------------------------ effects
 def kind(loot):
     """The module's type (DAMAGE, HP, SHIELD, SPECIAL) or None."""

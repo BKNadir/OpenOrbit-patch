@@ -258,6 +258,7 @@ function seNotes(notes) {
     else if (n.kind === 'design_all') toast(T('{0} of {1} drones done.', n.done, n.drones) + (n.made ? ' ' + T('{0} added from the catalog.', n.made) : ''), n.done ? 'ok' : 'info');
     else if (n.kind === 'level_many') toast(T('{0} items changed.', n.count), n.count ? 'ok' : 'info');
     else if (n.kind === 'convert_points') toast(T('{0} pilot points converted.', n.done), 'ok');
+    else if (n.kind === 'unstable_all_ships') toast(T('{0} unstable modules now fit every ship.', n.done), 'ok');
   }
 }
 
@@ -469,14 +470,20 @@ function seEdit(e) {
     if (pool.preference) {
       const chips = h('div', { class: 'se-ship-chips' });
       const add = h('select', { class: 'input', onchange: x => { if (x.target.value && !st.ships.includes(x.target.value)) st.ships.push(x.target.value); renderShip(); } });
+      const every = () => sortedShips().every(g => st.ships.includes(g));
       const renderShip = () => {
-        chips.replaceChildren(...st.ships.map((g, i) => h('span', { class: 'chip' }, gameIcon(g, 22, companyLower(v.pilot.company), 'ship'), itemName(g),
-          h('button', { class: 'btn ghost sm icon', type: 'button', onclick: () => { st.ships.splice(i, 1); renderShip(); } }, icon('x')))));
+        chips.replaceChildren(...(every() ? [h('span', { class: 'chip' }, icon('check'), T('All ships ({0})', st.ships.length),     // fork: one chip, not 100
+          h('button', { class: 'btn ghost sm icon', type: 'button', title: T('Remove'), onclick: () => { st.ships.length = 0; renderShip(); } }, icon('x')))]
+          : st.ships.map((g, i) => h('span', { class: 'chip' }, gameIcon(g, 22, companyLower(v.pilot.company), 'ship'), itemName(g),
+          h('button', { class: 'btn ghost sm icon', type: 'button', onclick: () => { st.ships.splice(i, 1); renderShip(); } }, icon('x'))))));
+        allBtn.disabled = every();
         add.replaceChildren(h('option', { value: '' }, T('Add ship…')), ...sortedShips().filter(g => !st.ships.includes(g))
           .map(g => h('option', { value: g }, (pool.preference.includes(g) ? '★ ' : '') + itemName(g))));
       };
+      const allBtn = btn(T('All ships'), () => { st.ships.splice(0, st.ships.length, ...sortedShips()); renderShip(); }, 'sm ghost', 'ship');
       renderShip();
-      sections.push(h('div', { class: 'se-edit' }, title(T('Ships it works on'), T('★ rolled more often in the game')), chips, add));
+      sections.push(h('div', { class: 'se-edit' }, title(T('Ships it works on'), T('★ rolled more often in the game')), chips,
+        h('div', { class: 'row', style: { gap: '8px', alignItems: 'center' } }, h('div', { class: 'grow' }, add), allBtn)));
     }
     if (pool.max_level) {
       sections.push(h('div', { class: 'grid g2' },
@@ -636,6 +643,7 @@ function sePilot(v) {
           field(T('Honor'), numberBox(p.honor, x => op({ honor: x }), { min: -1e12, max: 1e12, cls: 'wide' }))),
         h('div', { class: 'small dim', style: { marginTop: '8px' } }, p.next_level ? T('Next level at {0} EP.', fmtN(p.next_level)) : T('Highest level')))),
     sePilotPoints(v),
+    seUnstableAll(v),
     seCard(T('Company'), 'globe', h('p', { class: 'desc' }, T("When the company changes, the ship moves to the new company's home station.")), companies),
     seCard(T('Wallet'), 'star', h('div', { class: 'grid g2' }, currency('credits', T('Credits'), p.credits, [1e6, 1e7, 1e8]), currency('uridium', T('Uridium'), p.uridium, [1e4, 1e5, 1e6]))),
     seCard(T('Account'), 'info', h('div', { class: 'kv' },
@@ -660,6 +668,18 @@ function sePilotPoints(v) {
       btn(T('Convert as many as possible'), () => go(1000), 'ghost', 'plus', { disabled: ro || full || (pp.log_disks || 0) < pp.required })),
     h('div', { class: 'small muted', style: { marginTop: '6px' } },
       T('Same price as in the game; the limit is the "Pilot points (most)" setting of this save. Press Save to write it.')));
+}
+
+// every unstable module fits every ship in one click (save_editor.op_unstable_all_ships)
+function seUnstableAll(v) {
+  const u = v.unstable_modules || {}, left = (u.count || 0) - (u.all || 0);
+  return seCard(T('Unstable modules'), 'ship', h('div', { class: 'kv' },
+      h('div', null, T('Unstable modules'), h('b', null, fmtN(u.count || 0))),
+      h('div', null, T('Fit every ship'), h('b', null, fmtN(u.all || 0)))),
+    h('div', { class: 'row', style: { gap: '8px', marginTop: '10px' } },
+      btn(T('Make them fit every ship'), () => seApply({ operation: 'unstable_all_ships' }), 'primary', 'check', { disabled: v.read_only || left <= 0 })),
+    h('div', { class: 'small muted', style: { marginTop: '6px' } },
+      T('Their attributes and re-rolls stay the same. Press Save to write it.')));
 }
 
 // the save's admin settings (settings.py 'manager' group, kept in the save's settings.json): saved at once, not part of the editor's draft
@@ -826,8 +846,10 @@ function sePet(v) {
             oninput: e => { fuelLabel.textContent = fmtN(+e.target.value); }, onchange: e => op({ fuel: +e.target.value }) }, 'fuel')),
         p.destroyed ? btn(T('Repair'), () => op({ repair: true }), 'sm primary', 'wrench', { disabled: ro }) : null)),
     seCard(T('Open slots'), 'layers', h('p', { class: 'desc' }, T("Slots unlocked with uridium in the game; you can't go below what the level gives.")),
-      h('div', { class: 'se-pet-slots' }, Object.keys(p.max_slots).filter(y => y !== 'heat').map(y => h('div', { class: 'se-pet-slot' }, h('span', null, slotName(y)),
-        stepBox(p.slot[y] || 0, p.max_slots[y], n => op({ slot: { [y]: n } })))))),
+      h('div', { class: 'se-pet-slots' }, Object.keys(p.max_slots).map(y => h('div', { class: 'se-pet-slot' }, h('span', null, y === 'heat' ? 'HEAT' : slotName(y)),
+        stepBox(p.slot[y] || 0, p.max_slots[y], n => op({ slot: { [y]: n } }))))),
+      h('div', { class: 'row', style: { marginTop: '10px' } }, btn(T('Unlock every slot'), () => op({ all_slots: true }), 'primary', 'check',
+        { disabled: ro || Object.keys(p.max_slots).every(y => (p.slot[y] || 0) >= p.max_slots[y]) }))),
     h('div', { class: 'card se-card' }, h('div', { class: 'row wrap between', style: { gap: '12px' } }, h('h2', { style: { margin: 0 } }, icon('box'), T('Equipment')), shipPicker(v, g)),
       h('div', { class: 'se-slots', style: { marginTop: '12px' } }, v.pet_slots.filter(y => pc[y] && (pc[y].capacity || pc[y].items.length))
         .map(y => seSlotBox(slotName(y), pc[y], { target: 'pet', slot: y, set: y === 'heat' ? 'heat' : '' })))));

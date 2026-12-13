@@ -386,6 +386,36 @@ def pilot_points(pr, m):
             'cap': max(len(ST.Y['log_disk']), int(cap or 0))}
 
 
+def unstable_modules(pr):
+    """Pilot tab: the save's unstable modules and how many already fit every ship (fork)."""
+    import ship_module as GM
+    import shop as SHP
+    ships = set(SHP.ITEMS['ships'])
+    ids = [i for i, l in pr.d['items'].items() if GM.unstable(l)]
+    rec = pr.d.get('unstable', {})
+    return {'count': len(ids), 'all': sum(1 for i in ids if ships <= set((rec.get(i) or {}).get('ships') or ()))}
+
+
+def op_unstable_all_ships(pr, m, o):
+    """Every unstable module of the save fits every ship (user request 2026-12-13): its rolled ships become all the server's ships, the
+    moderator ships included; the attributes and re-roll allowance stay (a module not rolled yet is rolled first)."""
+    import ship_module as GM
+    import shop as SHP
+    ships = sorted(SHP.ITEMS['ships'])
+    done = 0
+    for i, l in list(pr.d['items'].items()):
+        if GM.unstable(l):
+            rec = GM.state(pr, int(i))
+            if rec is not None and rec.get('ships') != ships:
+                rec['ships'] = list(ships)
+                done += 1
+    if not done:
+        raise ValueError('Every unstable module already fits every ship.' if any(GM.unstable(l) for l in pr.d['items'].values())
+                         else 'This save has no unstable module.')
+    NOTES.append({'kind': 'unstable_all_ships', 'done': done})
+    pr.dirty = True
+
+
 def op_convert_points(pr, m, o):
     """Log disks -> pilot points (user request 2026-11-26: the game's Exchange button stops at 50 points; the client patch that lifted it
     drew a second black model on other ships). The game's rules: each point costs the price of skill_tree.Abilities.required, up to
@@ -546,7 +576,7 @@ def appearance(pr, m, original=None):
     if petd:
         pet = {'name': petd.get('name'), 'level': petd.get('level', 0), 'ep': petd.get('ep', 0), 'fuel': int(petd.get('fuel', 0)),
                'max_fuel': PETM.PET['max_fuel'], 'max_level': len(PETM.PET['levels']) - 1, 'destroyed': bool(petd.get('destroyed')),
-               'slot': {y: m.pet.open_slots(y) for y in PETM.SLOTS}, 'max_slots': dict(PETM.PET['max_slots']),
+               'slot': {y: m.pet.open_slots(y) for y in PETM.PET['max_slots']}, 'max_slots': dict(PETM.PET['max_slots']),
                'heat': m.pet.heat_lv()}
     ammo = [[l, int(n), next((t for pre, t in AMMO if l.startswith(pre)), 'other')] for l, n in sorted(p.d.get('ammunition', {}).items())]
     minerals = {m_['oreType']['typeValue']: m_['count'] for m_ in p.d.get('ores', [])}
@@ -579,6 +609,7 @@ def appearance(pr, m, original=None):
         'all_ships': sorted(SHP.ITEMS['ships']),
         'stats': stats(p),
         'pilot_points': pilot_points(p, m),
+        'unstable_modules': unstable_modules(p),
     }
     if original:
         out['diff'] = diff(original, p.d)
@@ -1406,8 +1437,10 @@ def op_pet(pr, m, o):
     if 'fuel' in o:
         d['fuel'] = _int(o['fuel'], 0, PETM.PET['max_fuel'])
     for y, n in (o.get('slot') or {}).items():
-        if y in PETM.SLOTS:
+        if y in PETM.PET['max_slots']:                                   # the HEAT slots too (fork)
             d.setdefault('slot', {})[y] = _int(n, 0, PETM.PET['max_slots'].get(y, 0))
+    if o.get('all_slots'):                                               # fork: every slot set unlocked to its maximum, in one click
+        d['slot'] = dict(d.get('slot') or {}, **PETM.PET['max_slots'])
     if o.get('repair'):
         d['destroyed'] = False
         d['hp'] = m.pet.hp_max()
@@ -1418,6 +1451,7 @@ def op_rng(pr, m, o):
     """Record of an item with random attributes: attributes [[name, value]] (from the pool, without repeats; fraction in a module, percent in the others), the module's
     ships, the QFC's linked ship and level, the reroll uses, the cannon's star. If there is no record it is first drawn as in the game."""
     import ship_module as GM
+    import shop as SHP
     import particle as PC
     i = str(int(o.get('item') or 0))
     loot = pr.d['items'].get(i)
@@ -1443,7 +1477,7 @@ def op_rng(pr, m, o):
         rec['attributes' if t == 'qfc' else 'attribute'] = [[a, round(v, 4)] for a, v in zip(names, vals)]
     if 'ships' in o and t == 'module':
         gs = sorted({str(g) for g in o['ships'] or []})
-        if not gs or any(g not in GM.all_ships() for g in gs):
+        if not gs or any(g not in SHP.ITEMS['ships'] for g in gs):       # every ship of the panel's list, the moderator ships too (fork)
             raise ValueError('Choose a ship.')
         rec['ships'] = gs
     if 'ship' in o and t == 'qfc':
@@ -1500,7 +1534,7 @@ OPS = {'pilot': op_pilot, 'give': op_give, 'carry': op_move, 'delete': op_delete
             'rng': op_rng, 'cpu_charges': op_cpu_charges, 'duplicate': op_duplicate, 'match': op_match, 'copy_config': op_copy_config,
             'equip_many': op_equip_many, 'unequip_many': op_unequip_many, 'remove': op_remove, 'replace': op_replace, 'level_many': op_level_many,
             'duplicate_many': op_duplicate_many, 'trim': op_trim, 'design_all': op_design_all, 'stats': op_stats,
-            'convert_points': op_convert_points}
+            'convert_points': op_convert_points, 'unstable_all_ships': op_unstable_all_ships}
 
 
 def apply(path, ops, original=None):

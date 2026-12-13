@@ -2436,8 +2436,8 @@ class Shop:
                         continue
                     if busy.get(iid, ship['hangarId']) != ship['hangarId']:
                         fail('%s başka gemide takılı' % loot, 'other_ship')
-                    elif slot == 'upgrades' and not GM.equip_allowed(self.p, iid, ship['lootId']):
-                        fail('%s bu gemiye takılmaz (%s)' % (loot, ship['lootId']))      # the module's ships
+                    elif slot == 'upgrades' and not GM.equip_allowed(self.p, iid, ship['lootId']) and not GM.adapt(self.p, iid, ship['lootId']):
+                        fail('%s bu gemiye takılmaz (%s)' % (loot, ship['lootId']))      # the module's ships (an unstable one adapts: fork)
                     elif slot == 'upgrades' and GM.type_taken(self.p, iid, lst):
                         fail('%s: gemide %s türünden modül var' % (loot, GM.kind(loot)), 'same_module')    # one module of each type
                     elif slot == 'QuantumFluidCore' and QF.equip_allowed(self.p, iid, ship['lootId'], lst):
@@ -2482,6 +2482,8 @@ class Shop:
             group += [i for c in ship.get('drone_design', {}).values() for per in c.values() for i in per.values() if i]
             items = list(dict.fromkeys([i for i, l in moved] + group))
             msgs.append(self.pack([self.hangar_item(i, self.p.d['items'][str(i)], 1, hm.get(i, 0)) for i in items]))
+            if any(GM.unstable(l) for i, l in moved):
+                msgs.append(GM.list_cmd(self.p))           # an unstable module may have taken this ship (GM.adapt): its tooltip's ships
             if active:
                 msgs += self.apply_stats()
             if active and any(l in DESIGNS for i, l in moved):
