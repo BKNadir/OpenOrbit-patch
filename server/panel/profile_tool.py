@@ -61,6 +61,9 @@ def new_(path, pilot, company, credits=None, uridium=None, level=None, honor=Non
     company = int(company)
     pr = Profile(_load('login.json').get('seed'), path)
     pl = pr.d['pilot']
+    import pilot_ids as PI                                 # its own id: one more than the other saves' (the seed's for the first one)
+    slot_dir = os.path.dirname(os.path.abspath(path))
+    pl['userId'] = PI.next_id(os.path.dirname(slot_dir), skip=(os.path.basename(slot_dir),))
     pl['userName'] = pilot
     pl['factionId'] = company
     if credits is not None:

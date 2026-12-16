@@ -379,6 +379,23 @@ class Saves:
     def set_note(self, slot, text):
         return self.set_meta(slot, **{'not': (text or '')[:500]})
 
+    def own_id(self, slot):
+        """A copied save takes the next pilot id (pilot_ids.py): its own id is changed everywhere in the profile, written like Profile.save."""
+        import pilot_ids as PI
+        path = os.path.join(self.dir(slot), 'profile.json')
+        with open(path, encoding='utf8') as fh:
+            d = json.load(fh)
+        old = (d.get('pilot') or {}).get('userId')
+        if type(old) is not int:
+            return
+        d = PI.renumber(d, old, PI.next_id(self.root, skip=(slot,)))
+        tmp = path + '.tmp'
+        with open(tmp, 'w', encoding='utf8') as fh:
+            fh.write(json.dumps(d, ensure_ascii=False, indent=1))
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, path)
+
     def duplicate(self, slot, label=None):
         src = self.dir(slot)
         with self.lock:
@@ -387,6 +404,7 @@ class Saves:
             dst = os.path.join(self.root, sid)
             os.makedirs(os.path.join(dst, 'backups'), exist_ok=True)
             _copy_atomic(os.path.join(src, 'profile.json'), os.path.join(dst, 'profile.json'))
+            self.own_id(sid)
             if os.path.isfile(os.path.join(src, 'web_settings.json')):
                 shutil.copy2(os.path.join(src, 'web_settings.json'), os.path.join(dst, 'web_settings.json'))
             if os.path.isfile(os.path.join(src, 'settings.json')):
