@@ -1158,6 +1158,23 @@ function pilBootyList() {
   return box;
 }
 
+// Box kinds ticked one by one (boxes.in_fight, boxes.first): an empty list means none. Reads the setting again on every change.
+function pilBoxKinds(path, title) {
+  const kinds = [['booty', T('Booty boxes')], ['bonus', T('Bonus boxes')], ['cargo', T('Cargo boxes')], ['event', T('Event boxes')]];
+  const box = h('div', { class: 'row wrap', style: { gap: '14px', marginTop: '10px' } });
+  const draw = () => {
+    const sel = pilGet(path) || [];
+    box.replaceChildren(h('div', { class: 'lbl', style: { width: '100%' } }, title),
+      ...kinds.map(([k, label]) => h('label', { class: 'pil-check' },
+        h('input', { type: 'checkbox', checked: sel.includes(k), onchange: e => {
+          const cur = pilGet(path) || [];
+          pilSet(path, e.target.checked ? [...new Set([...cur, k])] : cur.filter(x => x !== k)).then(draw);
+        } }), h('span', null, label))));
+  };
+  draw();
+  return box;
+}
+
 PILC.push({ id: 'boxes', tab: ['mode:hunt', 'mode:quest', 'mode:gate'], order: 30, build: () => pilCard('box', T('Boxes and patrol'), null,
   h('div', { class: 'row wrap', style: { gap: '14px' } },
     pilCheck('boxes.bonus', T('Bonus boxes')), pilCheck('boxes.cargo', T('Cargo boxes')), pilCheck('boxes.event', T('Event boxes'))),
@@ -1166,6 +1183,9 @@ PILC.push({ id: 'boxes', tab: ['mode:hunt', 'mode:quest', 'mode:gate'], order: 3
     pilCheck('boxes.craft_keys', T('Build the missing keys in the Assembly'), T('With the materials held, or for nothing when the Assembly is free. Tried before buying.'))),
   pilBootyList(),
   pilFields(field(T('Box distance'), pilNum('box_radius', 0, 20000, 100))),
+  pilBoxKinds('boxes.in_fight', T('Also pick up during a fight (the lasers keep firing)')),
+  pilBoxKinds('boxes.first', T('Priority boxes: taken first, and up to the box distance during a fight')),
+  pilFields(field(T('Box distance during a fight'), pilNum('boxes.fight_radius', 0, 20000, 100))),
   pilCheck('roam', T('Patrol the map when there is nothing to do'))) });
 
 const pilOres = () => (PIL.cat.ores || []).map(o => [o.id, itemName(o.loot), itemSprite(o.loot) ? sprite(itemSprite(o.loot), 20) : null]);

@@ -31,6 +31,7 @@ def _supply_rules(v):
 
 
 MOVE_MODES = ('hero_move', 'server')
+BOX_KINDS = ('booty', 'bonus', 'cargo', 'event')     # the snapshot's box kinds (act/base.snapshot)
 SLOW_AMMO = ('ammunition_laser_rcb-140', 'ammunition_laser_rsb-75')    # in order of preference (x7, then x6)
 
 
@@ -164,7 +165,10 @@ TOP = {
                               'booty': ('bool', False),          # fork: booty boxes that take a key (loot.py), with a key in stock
                               'booty_types': ('strs', [], 40),   # fork: the booty box types to take (loot.BOXES keys); empty: all of them
                               'buy_keys': ('bool', False),       # fork: no key in stock: buy one at the shop (uridium) when it sells it
-                              'craft_keys': ('bool', False)}),   # fork: no key in stock: build one in the Assembly (materials held, or Assembly free)
+                              'craft_keys': ('bool', False),     # fork: no key in stock: build one in the Assembly (materials held, or Assembly free)
+                              'in_fight': ('subset', [], BOX_KINDS),     # kinds also picked up during a fight (brain.pick_fight_box); empty: none
+                              'fight_radius': ('int', 1000, 0, 20000),  # during a fight: boxes this close to the ship (a priority kind: box_radius)
+                              'first': ('subset', [], BOX_KINDS)}),      # priority kinds: taken before the others (and farther during a fight)
     'laser_ammo': ('fn', '', _laser_ammo),         # lootId selected when the bot starts; empty: keep the current ammo
     'rockets': ('bool', True),                     # fire the selected rocket at the target each time it is ready (rocket range)
     'rocket_ammo': ('fn', '', _rocket_ammo),       # rocket selected when the bot starts; empty: keep the current one

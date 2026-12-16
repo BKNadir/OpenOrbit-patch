@@ -456,6 +456,22 @@ class Pilot:
         self.note('Could not take a box: skipped.')
         return True
 
+    def grab_box(self, s, cfg, it, pet_works, now):
+        """In a fight with main target it: fly to a box of a kind picked up in a fight (boxes 'in_fight', brain.pick_fight_box) and take
+        it, the lasers still on the target -> whether the ship went for one. Not while a lure draws the target out of an immobile alien's
+        zone, nor when the mode takes no boxes or the P.E.T. collects them (fork)."""
+        b = None
+        if MODES.allows(self, 'boxes') and not pet_works and not B.needs_lure(s, cfg, it):
+            b = B.pick_fight_box(s, cfg, B.threats(s, cfg, it['id']))
+        if b is not None and self.track_box(b['hash'], B.dist(*s['hero'], b['x'], b['y']), now):
+            b = None
+        if b is None:
+            self.box_track = None
+            return False
+        bc = cfg.get('boxes') or {}
+        self.act.collect(b['hash'], now, buy_key=bc.get('buy_keys'), craft_key=bc.get('craft_keys'))
+        return True
+
     def fight_or_collect(self, s, cfg, now):
         """The mode's errand (going home, the gate trip, selling, quest giver, another map) takes the ship before any new target or box.
         With clear_path off (the default) the ship keeps going and leaves the aliens behind at the portal. With it on, in every mode,
@@ -509,7 +525,6 @@ class Pilot:
             if self.track_target(s, it, d, now):
                 return
             TRAVEL.busy(self)
-            self.box_track = None
             self.mode, self.target = 'fight', it['id']
             shot = B.defend_shot(s, cfg, it, self.shot, cfg['defend'])    # the main target out of range: an attacker in range meanwhile
             leech = self.sab_target(s, cfg, it)
@@ -523,7 +538,9 @@ class Pilot:
                 self.leave_sab()
             self.shot = fire['id']
             act.attack(fire['id'])
-            if not LURE.run(self, s, cfg, it, now):     # deep in an immobile alien's zone: drawn out of it first
+            if self.grab_box(s, cfg, it, pet_works, now):
+                pass                                # a box passed by: taken while the lasers keep firing (boxes 'in_fight')
+            elif not LURE.run(self, s, cfg, it, now):     # deep in an immobile alien's zone: drawn out of it first
                 thr = B.threats(s, cfg, it['id'])
                 band = B.rocket_band(s, cfg, it, thr, act.rocket_reach(now)) if cfg['rockets'] else cfg     # in for a short-range rocket
                 p, self.orbit_dir = B.fight_move(s, band, it, thr, self.orbit_dir)      # around the main target, outside its range

@@ -51,6 +51,7 @@ CIRCLE_SEE = 0.25           # rad: the shortest step of that comparison (the shi
 CIRCLE_SWITCH = 0.35        # the other direction is taken only when its way ahead is this much less dangerous (no zig-zag)
 BLOCKED = 5.0               # the cost of a circle point the ship cannot use (off the map, in a wall or an immobile alien's zone)
 IN_FIRE = 30                # an alien this far past its own firing range already counts as firing (incoming)
+FIGHT_BOX_DANGER = 0.25     # a box taken in a fight (pick_fight_box) may lie this much deeper in the threat zones than the ship
 
 
 def dist(ax, ay, bx, by):
@@ -351,7 +352,34 @@ def pick_box(s, cfg, thr):
     boxes = [b for b in s['boxes'] if cfg['boxes'].get(b['kind']) and dist(b['x'], b['y'], hx, hy) <= cfg['box_radius']
              and danger(b['x'], b['y'], thr) == 0 and b['hash'] not in ignore and takes(b['x'], b['y'], cfg)
              and not walled(s, b['x'], b['y'])]
-    return by_way(s, boxes, lambda b, d: d)
+    return by_way(s, boxes, box_score(cfg))
+
+
+def box_score(cfg):
+    """A box's score from its distance: a priority kind (boxes 'first') counts as PRIORITY_W closer."""
+    first = set(cfg['boxes'].get('first') or ())
+    return lambda b, d: d - (PRIORITY_W if b['kind'] in first else 0)
+
+
+def pick_fight_box(s, cfg, thr):
+    """During a fight (boxes 'in_fight', player request: hit the aliens and take the boxes passed by at the same time): a box of a kind
+    picked up in a fight, within fight_radius of the ship (a priority kind: within box_radius), no deeper inside the threat zones thr than
+    the ship already is (FIGHT_BOX_DANGER more at most) -> box or None. The lasers keep firing while the ship flies to it."""
+    bc = cfg['boxes']
+    kinds = set(bc.get('in_fight') or ())
+    if not kinds:
+        return None
+    hx, hy = s['hero']
+    first = set(bc.get('first') or ())
+    here = danger(hx, hy, thr) + FIGHT_BOX_DANGER
+    ignore = cfg.get('ignore_boxes') or ()
+
+    def reach(b):
+        return cfg['box_radius'] if b['kind'] in first else min(bc.get('fight_radius', 0), cfg['box_radius'])
+    boxes = [b for b in s['boxes'] if b['kind'] in kinds and bc.get(b['kind']) and dist(b['x'], b['y'], hx, hy) <= reach(b)
+             and danger(b['x'], b['y'], thr) <= here and b['hash'] not in ignore and takes(b['x'], b['y'], cfg)
+             and not walled(s, b['x'], b['y']) and not in_statics(s, b['x'], b['y'])]
+    return by_way(s, boxes, box_score(cfg))
 
 
 def keep_band(s, cfg, t):

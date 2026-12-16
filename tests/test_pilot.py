@@ -63,6 +63,13 @@ class Settings(unittest.TestCase):
         self.assertEqual(c['priority'], {'1': ['71', '84']})
         self.assertEqual(c['stuck_sec'], 20)
 
+    def test_box_kinds_for_fights_and_priority(self):
+        c = C.clean({'boxes': {'in_fight': ['event', 'x', 'booty'], 'first': 'booty', 'fight_radius': -5}})
+        self.assertEqual(c['boxes']['in_fight'], ['booty', 'event'])
+        self.assertEqual(c['boxes']['first'], [])
+        self.assertEqual(c['boxes']['fight_radius'], 0)
+        self.assertEqual(C.clean({})['boxes']['in_fight'], [])                  # off by default: the old behaviour
+
     def test_profiles_keep_the_areas(self):
         c = C.clean({'zones': {'3': {'work': [0, 0, 5000, 5000]}}})
         c = C.profile_action(c, 'save', 'Farm')
@@ -141,6 +148,35 @@ class Decisions(unittest.TestCase):
         boxes = [dict(hash='a', x=5100, y=5000, kind='bonus'), dict(hash='b', x=5400, y=5000, kind='bonus')]
         self.assertEqual(B.pick_box(snap(boxes=boxes), cfg(ignore_boxes={'a'}), [])['hash'], 'b')
         self.assertIsNone(B.pick_box(snap(boxes=boxes), cfg(avoid=[[5000, 4900, 5500, 5100]]), []))
+
+    def test_priority_box_kind_is_taken_first(self):
+        boxes = [dict(hash='a', x=5100, y=5000, kind='bonus'), dict(hash='b', x=6500, y=5000, kind='booty')]
+        c = cfg()
+        c['boxes'].update(booty=True)
+        self.assertEqual(B.pick_box(snap(boxes=boxes), c, [])['hash'], 'a')
+        c['boxes'].update(first=['booty'])
+        self.assertEqual(B.pick_box(snap(boxes=boxes), c, [])['hash'], 'b')
+
+    def test_box_taken_during_a_fight_only_when_asked_and_near(self):
+        """Player request: hit the aliens and take the boxes passed by at the same time (before: boxes only with nothing to fight)."""
+        boxes = [dict(hash='a', x=5800, y=5000, kind='bonus')]
+        c = cfg()
+        self.assertIsNone(B.pick_fight_box(snap(boxes=boxes), c, []))           # default: no box in a fight
+        c['boxes'].update(in_fight=['bonus'], fight_radius=1000)
+        self.assertEqual(B.pick_fight_box(snap(boxes=boxes), c, [])['hash'], 'a')
+        c['boxes'].update(fight_radius=500)
+        self.assertIsNone(B.pick_fight_box(snap(boxes=boxes), c, []))           # farther than the fight distance
+        c['boxes'].update(first=['bonus'])
+        self.assertEqual(B.pick_fight_box(snap(boxes=boxes), c, [])['hash'], 'a')     # a priority kind: up to box_radius
+        c['boxes'].update(bonus=False)
+        self.assertIsNone(B.pick_fight_box(snap(boxes=boxes), c, []))           # the kind itself is not collected
+
+    def test_box_in_a_fight_not_deeper_in_the_threat_zones(self):
+        boxes = [dict(hash='a', x=5800, y=5000, kind='bonus')]
+        c = cfg()
+        c['boxes'].update(in_fight=['bonus'])
+        self.assertIsNone(B.pick_fight_box(snap(boxes=boxes), c, [(5800, 5000, 700)]))
+        self.assertEqual(B.pick_fight_box(snap(boxes=boxes), c, [(5800, 5000, 700), (5000, 5000, 700)])['hash'], 'a')   # as deep as the ship
 
     def test_kite_point_keeps_out_of_an_area_to_avoid(self):
         s = snap([npc(1, 5000, 5000)], hero=(5000, 5100))
@@ -404,6 +440,24 @@ class Live(unittest.TestCase):
             self.assertEqual(self.w.collect_wish[0], h)
             self.w.collect_tick(end)
         self.assertNotIn(h, self.w.boxes)
+
+    def test_box_taken_while_firing_at_the_target(self):
+        """Player request: the ship flies onto a box passed by in a fight, the lasers still on its target."""
+        self.enable(move_mode='server', roam=False)
+        n = self.w.spawn_npc_at('84', 10500, 6000)
+        n.engaged = True                                                      # a fight (with nothing to fight the box came first already)
+        self.w.drop_box('BONUS_BOX', 10000, 6400, world_module.CFG['bonus_boxes'][0], None)
+        self.pilot.step(time.time())
+        self.assertEqual((self.pilot.mode, self.pilot.target), ('fight', n.id))
+        self.assertNotEqual(self.pilot.act.sent[-1][:2], (10000, 6400))       # default: no box during a fight
+        c = C.load(self.pilot.cfg_path)
+        c['boxes']['in_fight'] = ['bonus']
+        C.save(self.pilot.cfg_path, c)
+        self.pilot.tick(time.time())
+        self.pilot.step(time.time() + 1)
+        self.assertEqual((self.pilot.mode, self.pilot.target), ('fight', n.id))
+        self.assertEqual(self.w.target, n.id)                                 # still locked on the alien
+        self.assertEqual(self.pilot.act.sent[-1][:2], (10000, 6400))          # flying onto the box
 
     def test_stays_on_an_opening_booty_box(self):
         """User report 2026-11-07: Auto Mode took booty boxes while moving; moving off cancels the opening, so it waits on the box."""
