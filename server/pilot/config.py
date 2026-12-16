@@ -56,6 +56,49 @@ def _aliens(v):
     return dict(list(out.items())[:60])
 
 
+# The aliens' attack ranges are the game's own (npc.json types' 'range', World.npc_range). The player can set a longer one for a type
+# (pilot.json 'npc_ranges'): the ship then keeps that far from it (brain.keep_band, brain.threats). A new settings file starts with
+# KEEP_RANGES: bot-tested orbit radii (Toshinou's knownCirceList, extended in PR #54), a safe distance to circle at, not the aliens' ranges
+# (in the official recordings the classic aliens fire from 130-450; npc.json _npc_range). NPC_RANGE_GROUPS only orders the panel's Alien
+# attack ranges card (the types with their own range, by map group).
+NPC_RANGE_GROUPS = (
+    ('X-1 to X-4', ('84', '71', '75', '73', '72', '74', '23', '24', '25', '31', '26', '46')),
+    ('X-5 to X-8', ('76', '77', '78', '79', '85', '80', '81', '27', '28', '29', '35', '34')),
+    ('Uber', ('36', '37', '38', '43', '39', '47', '40', '41', '42', '45', '44')),
+    ('Blacklight', ('217', '213')),
+    ('Pirates', ('113', '111', '112', '114')),
+    ('Mimesis', ('event_raging_mimesis', 'event_kamikaze_mimesis', 'event_cloning_mimesis', 'event_cloned_mimesis', 'event_terror_mimesis',
+                 'event_hexor_mimesis', 'event_reflector_mimesis')),
+)
+NPC_RANGE_MAX = 3000
+KEEP_RANGES = {
+    '72': 536, '73': 500, '75': 500, '31': 520, '25': 500, '26': 575, '74': 530, '46': 570, '76': 575, '77': 610, '27': 575, '28': 625,
+    '78': 575, '79': 600, '80': 525, '29': 575, '35': 615, '85': 600, '34': 600, '81': 525,
+    '36': 500, '37': 500, '43': 580, '38': 500, '39': 500, '40': 575, '47': 600, '41': 600, '42': 580, '45': 625, '44': 580,
+    '111': 500, '112': 560, '113': 580, '114': 575,
+    'event_hexor_mimesis': 590, 'event_raging_mimesis': 590, 'event_cloning_mimesis': 590, 'event_cloned_mimesis': 590,
+    'event_terror_mimesis': 610, 'event_kamikaze_mimesis': 580, 'event_reflector_mimesis': 670, 'event_infiltration_boss_kristallon': 615,
+}
+
+
+def _npc_ranges(v):
+    """The player's attack ranges: {type key: range} (0: none, the game's range only). At most 400 types."""
+    out = {}
+    for tip, r in (v.items() if isinstance(v, dict) else []):
+        tip = str(tip)[:60]
+        if not tip or isinstance(r, bool):
+            continue
+        r = _num(r, None, 0, NPC_RANGE_MAX, int)
+        if r is not None:
+            out[tip] = r
+    return dict(list(out.items())[:400])
+
+
+def npc_range(cfg, tip):
+    """The player's attack range for an alien type (0: none; the game's own range counts when longer)."""
+    return (cfg.get('npc_ranges') or {}).get(tip, 0)
+
+
 MAP_MAX = 42000               # the largest map side (map_layout positions go up to 42000 x 26200)
 MAX_AVOID = 8
 
@@ -103,6 +146,10 @@ TOP = {
     'kite_max': ('float', 0.95, 0.35, 0.99),
     'threat_margin': ('int', 150, 0, 2000),        # added to an alien's notice distance / firing range when keeping away from it
     'avoid_aggressive': ('bool', True),            # also keep away from aggressive aliens that are not attacking yet
+    'npc_ranges': ('fn', KEEP_RANGES, _npc_ranges),     # type key -> a longer attack range than the game's to keep away from (0: the game's)
+    'range_gap': ('int', 60, 0, 500),              # kept this far outside the target's attack range (when the laser range allows it)
+    'circle': ('bool', True),                      # circle the target without stopping (a chasing alien keeps lagging behind)
+    'escape_sec': ('int', 12, 0, 120),             # the aliens' fire would destroy the ship within this many seconds: to a safe zone (0: off)
     'clear_path': ('bool', False),                 # clean in every mode: destroy the aliens met (passive ones too) and the hostile pilots before going on with the mode
     'defend': ('bool', True),                      # on the map the mode works on: fight back against the aliens attacking the ship
     'flee_hp': ('int', 25, 0, 95),                 # % HP: stop fighting and go to a safe zone

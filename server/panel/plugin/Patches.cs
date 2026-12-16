@@ -24,6 +24,11 @@ public class Plugin : BasePlugin
 {
     public override void Load()
     {
+        Apply("web view cache", () =>
+        {
+            WebViewCache.Log = Log;
+            WebViewCache.Apply();
+        });
         var h = new Harmony("openorbit.patch");
         Apply("Omega AutoTactic box selection", () => SelectedBoxes.Apply(h));
         Apply("drone equipment removal", () => DroneRemoval.Apply(h));
@@ -58,6 +63,11 @@ public class Plugin : BasePlugin
             WorldRecipes.Log = Log;
             WorldRecipes.Apply(h);
         });
+        Apply("world upgrade levels", () =>
+        {
+            UpgradeLevels.Log = Log;
+            UpgradeLevels.Apply(h);
+        });
         Apply("GM konsolu", () =>
         {
             GmConsole.Log = Log;
@@ -75,6 +85,24 @@ public class Plugin : BasePlugin
             MemoryGuard.Log = Log;
             MemoryGuard.Setup(Config);
             AddComponent<MemoryGuard>();
+        });
+        Apply("frame watch", () =>
+        {
+            FrameWatch.Log = Log;
+            FrameWatch.Setup(Config);
+            AddComponent<FrameWatch>();
+        });
+        Apply("background frame rate", () =>
+        {
+            BackgroundFps.Log = Log;
+            BackgroundFps.Setup(Config);
+            AddComponent<BackgroundFps>();
+        });
+        Apply("CBS window", () =>
+        {
+            CbsInventory.Log = Log;
+            CbsInventory.Apply(h, Config);
+            AddComponent<CbsWatcher>();
         });
         Apply("görsel dökümü", () =>
         {
@@ -511,19 +539,19 @@ static class VolumeSliders
 //   confirmation runs again half a second later (SettingsResetWatcher), after the request has been sent.
 static class SettingsReset
 {
-    internal static UISettingsSystem.__c__DisplayClass23_0 Pending;
+    internal static UISettingsSystem.__c__DisplayClass27_0 Pending;
     internal static float At = -1f;
     static bool go;
 
     internal static void Apply(Harmony h)
     {
-        MethodBase target = AccessTools.Method(typeof(UISettingsSystem.__c__DisplayClass23_0),
-            nameof(UISettingsSystem.__c__DisplayClass23_0._ResetBtnOnClick_b__0));
+        MethodBase target = AccessTools.Method(typeof(UISettingsSystem.__c__DisplayClass27_0),
+            nameof(UISettingsSystem.__c__DisplayClass27_0._ResetBtnOnClick_b__0));
         Plugin.Find(target);
         h.Patch(target, prefix: new HarmonyMethod(typeof(SettingsReset), nameof(Before)));
     }
 
-    static bool Before(UISettingsSystem.__c__DisplayClass23_0 __instance)
+    static bool Before(UISettingsSystem.__c__DisplayClass27_0 __instance)
     {
         if (go)
         {

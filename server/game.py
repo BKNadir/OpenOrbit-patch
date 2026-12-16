@@ -32,6 +32,7 @@ import contextlib, os, re, sys, socket, threading, time, json
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import protocol as P       # noqa: E402
+import names as NAMES       # noqa: E402
 import paths as PTH       # noqa: E402
 import game_data as GD         # noqa: E402
 from player_profile import Profile  # noqa: E402
@@ -337,8 +338,7 @@ HOME_MAP = {1: 1, 2: 5, 3: 9}     # company -> home map (X-1)
 # BL-1..3); gate, mode, event, labyrinth and LoW maps are each player's own copy
 SHARED = {k for k in world.CFG['maps'] if k.isdigit() and re.match(r'(\d|BL)-\d$', H.name(k)) and int(k) not in GALAXY.BY_MAP
               and int(k) not in EKP.BY_MAP and int(k) not in LAB.MAPS and int(k) != LOW.MAP}
-NAME_MIN, NAME_MAX, STATUS_MAX = 4, 20, 200    # pilot name 4-20 (the client's change_pilotname_error_signs_number); the status text is an adaptation
-NAME_ILLEGAL = set(' <>@+\'"&%;/\\?|')          # the client's change_pilotname_error_signs_illegal (+ the protocol's separator |)
+STATUS_MAX = 200                                 # the status text is an adaptation; the pilot name rule is in names.py
 NAME_WAIT_SEC = 48 * 3600                         # client change_pilotname_error_time: "once every 48 hours"
 
 
@@ -622,9 +622,10 @@ class Session:
         name = str(name or '').strip()
         last = self.profile.d.get('name_change', 0)
         o = TP.find(name=name)
-        if not NAME_MIN <= len(name) <= NAME_MAX:
+        bad = NAMES.problem(name)                                    # the same rule as the panel's (names.py)
+        if bad == 'length':
             why = 'change_pilotname_error_signs_number'
-        elif set(name) & NAME_ILLEGAL or '--' in name or not name.isprintable():
+        elif bad:
             why = 'change_pilotname_error_signs_illegal'
         elif KL.is_banned(name):                                    # Game Rules 7 (official forum 131990): staff names, swearing
             why = 'name_banned'
@@ -680,6 +681,13 @@ class Session:
 
     def send(self, msgs, note=None, quiet=False):
         msgs = INV.client_filter(msgs)                # item updates that break the client's inventory index (H134)
+        shop = getattr(self, 'shop', None)
+        if shop is not None and shop.window_closed('hangar') and any(n == 'InventoryItemPack' for n, f in msgs):
+            # the hangar grid's pack alone only while the hangar is open: with the hangar closed (after Assembly's Craft/Collect, rewards) the
+            # client asked for the equipment and the hangar opened next black until it was reopened (#46, live tests 2026-12-11 13:08-13:46).
+            # The official server does send the pack with the hangar closed (box collection, rewards: 39 of the 45 in the recordings) and answers
+            # the equipment request as we do, so the cause is in what our pack carries; not found yet. The hangar gets the whole list when it opens.
+            msgs = [(n, f) for n, f in msgs if n != 'InventoryItemPack']
         w = getattr(self, 'world', None)
         if w is not None and w.defer(msgs):           # in the world's loop step: at the end of the step, in the same order as the world's messages
             if note and not quiet:
@@ -1546,10 +1554,10 @@ def server_info():
     ms = CO.entries()
     names = sorted({s.profile.d['pilot'].get('userName', '?') for s in list(SESSIONS) if s.profile is not None})
     try:
-        client = open(os.path.join(DATA, 'protocols', 'version.txt'), encoding='utf8').read().strip() or '1.1.119'
+        client = open(os.path.join(DATA, 'protocols', 'version.txt'), encoding='utf8').read().strip() or '1.1.120'
     except OSError:
-        client = '1.1.119'
-    client = max(client, '1.1.119', key=lambda v: tuple(int(x) for x in v.split('.')))     # version.txt may be stale after an update
+        client = '1.1.120'
+    client = max(client, '1.1.120', key=lambda v: tuple(int(x) for x in v.split('.')))     # version.txt may be stale after an update
     # 'sunucu', 'protokol' and X-DarkOrbit: this is the friend version negotiation, old panels read it too: does not change
     return {'sunucu': 'darkorbit', 'protokol': CO.PROTOCOL, 'code': CO.SETTINGS['code'], 'client': client,
             'pilot': PROFILE.d['pilot'].get('userName', ''), 'players': names, 'guest': len(ms), 'max_count': CO.SETTINGS['max_count'],
