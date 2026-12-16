@@ -353,7 +353,9 @@ def shared():
             req(o, 'HallOfFameTopRequest', type=12)
         ha, hb = [f for f in a.sock.all('HallOfFameTopDataListCommand')][-2:], [f for f in b.sock.all('HallOfFameTopDataListCommand')][-2:]
         assert [r['userName'] for r in ha[0]['allRankList']] == [r['userName'] for r in hb[0]['allRankList']]
-        assert len(ha[0]['allRankList']) == 2 and ha[0]['myRankList'][0]['userName'] == 'Sunucu'
+        # the two players on the server and the saves not on it (ranks.offline_saves: every save's score, player request)
+        assert sorted(r['userName'] for r in ha[0]['allRankList']) == ['Ikinci', 'SUNUCU', 'Sunucu', 'Ucuncu'], ha[0]['allRankList']
+        assert ha[0]['myRankList'][0]['userName'] == 'Sunucu'
         assert hb[0]['myRankList'][0]['userName'] == 'Ikinci'
         assert ha[1]['allRankList'] == hb[1]['allRankList'] and ha[1]['allRankList'][0]['userId'] == cid
         bio = a.s.pilot_bio([('InternalPilotBioUserProfileCommand', {'clanMemberCount': 0, 'clanRank': 0, 'ranking': 0, 'clanName': ''})],

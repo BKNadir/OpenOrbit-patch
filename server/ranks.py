@@ -20,10 +20,11 @@ Client (1.1.114, research: the client's code):
   - Account history: BalanceInfoListRequest {page: from 1} -> amountType GOLD/PEARL _PLUS/_MINUS, description is the client's key
     (bonus_abschussAlien, quest_won, buy_BATTERY_id ...; internalInfo item, infoText count).
 Local adaptation: rank by the point thresholds; the players on the server in the Hall of Fame lists (single player: only the player; multi-client
-and friend server: all connected players, every client sees the same list), the server's clans in the clan lists (clan.py;
+and friend server: all connected players, every client sees the same list) and the other save slots read from their files (offline_saves),
+the server's clans in the clan lists (clan.py;
 points are the sum of the members' rank points).
 """
-import bisect, math, os, threading, time
+import bisect, json, math, os, threading, time
 import game_data as DATA
 import settings as SET
 
@@ -384,11 +385,62 @@ def _page(page_type, rows, total=1, cur=1):
 
 
 def players(p):
-    """Those entering the Hall of Fame: the profiles of the players on the server (single player: only the player; a profile not on the server stands alone)."""
+    """Those entering the Hall of Fame: the profiles of the players on the server (single player: only the player; a profile not on the server
+    stands alone), plus the saves not on the server (offline_saves: the other save slots, player request)."""
     import community as TP
     import admin_mode as YM
     lst = [k.profile for k in TP.all_().values() if not YM.mi(profile=k.profile)]       # an admin is not in the lists
-    return lst if any(x is p for x in lst) or YM.mi(profile=p) else [p]
+    lst = lst if any(x is p for x in lst) or YM.mi(profile=p) else [p]
+    return lst + offline_saves(lst + [p])
+
+
+_OFFLINE = {}                         # profile file -> (its mtime_ns, OfflineSave)
+
+
+class OfflineSave:
+    """A save slot not on the server, read from its profile file for the Hall of Fame lists. Never written: only .d is read."""
+
+    def __init__(self, path, d):
+        self.path, self.d = path, d
+        self.user_id = d['pilot'].get('userId', 0)         # each save has its own (pilot_ids.py)
+
+    def ship(self):
+        return self.d.get('ship') or {}
+
+
+def offline_saves(online):
+    """The save slots (paths.SAVES/<slot>/profile.json) whose profile is not one of `online` (compared by file: older saves may share one
+    pilot id) and not in admin mode -> [OfflineSave]. A file is read again only when it changes."""
+    import admin_mode as YM
+    import paths as PTH
+    on = {os.path.normcase(os.path.abspath(x.path)) for x in online if getattr(x, 'path', None)}
+    try:
+        slots = sorted(os.listdir(PTH.SAVES))
+    except OSError:
+        return []
+    out = []
+    for slot in slots:
+        f = os.path.join(PTH.SAVES, slot, 'profile.json')
+        key = os.path.normcase(os.path.abspath(f))
+        if key in on:
+            continue
+        try:
+            mt = os.stat(f).st_mtime_ns
+        except OSError:
+            continue
+        c = _OFFLINE.get(key)
+        if not c or c[0] != mt:
+            try:
+                with open(f, encoding='utf8') as fh:
+                    d = json.load(fh)
+            except (OSError, ValueError):
+                continue
+            if not isinstance(d, dict) or not isinstance(d.get('pilot'), dict):
+                continue
+            c = _OFFLINE[key] = (mt, OfflineSave(f, d))
+        if not YM.mi(profile=c[1]):
+            out.append(c[1])
+    return out
 
 
 def _sorted(p, value):
