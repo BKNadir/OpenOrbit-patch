@@ -82,6 +82,14 @@ def manager(w, y):
     SETTINGS.update(admin_mode=True, admin_ship=1, admin_spectator=False, admin_chat=True)
     f = p.ship_init()
     assert f['dailyRank'] == 6000 and f['typeId'] == 'ship_admin'
+    # user report 2026-12-17: G-Admincloak / Goliath Admin have no model in client 1.1.120 (empty map, no ship): a save that still has
+    # one of them (3, 4) is read as the UFO, the option list stops at Police
+    assert SET.clean({'admin_ship': 4})['admin_ship'] == 1 and SET.clean({'admin_ship': 3})['admin_ship'] == 1
+    assert SET.clean({'admin_ship': 2})['admin_ship'] == 2 and SET.clean({'admin_ship': -1})['admin_ship'] == 0
+    assert next(x for x in SET.SCHEMA if x['key'] == 'admin_ship')['options'] == ['Your own ship', 'UFO', 'Police']
+    SETTINGS['admin_ship'] = 4
+    assert p.ship_init()['typeId'] == 'ship_admin'
+    SETTINGS['admin_ship'] = 1
     guest = T.new_profile('guest')
     guest.guest = object()
     assert not YM.is_open(guest) and YM.mi(profile=p) and not YM.mi(profile=guest) and YM.name() == p.d['pilot']['userName']

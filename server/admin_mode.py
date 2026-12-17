@@ -3,8 +3,9 @@
 On the client (live test 2026-10-30):
   - ShipInitializationCommand / ShipCreateCommand dailyRank 6000: an admin badge in front of the name (yellow A; wiki "Administrator") and
     the client treats the player as Hero.Admin (GM console window, gm_console.py). Rank 22 draws no badge.
-  - Admin ships in the client's ship list: ship_admin (ADMIN_SHIP; in game.xml the UFO alien's model is this too), ship_police,
-    ship_g-admincloak and Goliath's design ship_goliath_design_admincloak. The look comes from typeId: the values are the player's ship.
+  - Admin ships in the client's ship list: ship_admin (ADMIN_SHIP; in game.xml the UFO alien's model is this too) and ship_police. The look
+    comes from typeId: the values are the player's ship. Fork: ship_g-admincloak and ship_goliath_design_admincloak are left out, client
+    1.1.120 has no model for them (the ship was never created and the map stayed empty, user report 2026-12-17).
   - Chat: the sender's role field is one of the ChatUserVo types (static fields read with Frida): chatter, dev, customerServiceLead,
     customerService, admin, mod, system, cmd. Admin uses "admin" (the client's AdministratorMessageColor).
 Rules: the admin does not enter the rank system, the Hall of Fame lists or the standings in the company (ranks.py); with the spectator
@@ -20,7 +21,7 @@ import os, time
 import settings as SET
 
 BADGE = 6000                    # the client's admin rank (same as gm_console.ADMIN_RANK)
-SHIPS = (None, 'ship_admin', 'ship_police', 'ship_g-admincloak', 'ship_goliath_design_admincloak')
+SHIPS = (None, 'ship_admin', 'ship_police')
 CHAT_ROLE = 'admin'
 MOD_SHIPS = ('ship_admin', 'ship_police')     # the moderator ships that are real ships on the server (items.json)
 
@@ -83,7 +84,8 @@ def ship(profile=None):
     """The admin ship's look (typeId) or None (own ship)."""
     if not is_open(profile):
         return None
-    return SHIPS[min(len(SHIPS) - 1, max(0, int(_setting(profile, 'admin_ship') or 0)))]
+    n = int(_setting(profile, 'admin_ship') or 0)
+    return SHIPS[1 if n >= len(SHIPS) else max(0, n)]      # a removed admin ship (settings.py) -> the UFO
 
 
 def ship_allowed(profile, loot):

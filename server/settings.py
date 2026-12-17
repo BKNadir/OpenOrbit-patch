@@ -320,13 +320,13 @@ SCHEMA = [
                                               'admin: they never attack you, follow your warnings in chat and react when they see you. On a friend '
                                               'server only for the host player.', apply_mode='login'),
     dict(key='admin_ship', name='Admin ship', group='manager', type='level', default=0,
-         options=['Your own ship', 'UFO', 'Police', 'G-Admincloak', 'Goliath Admin'], colors=['', 'info', 'info', 'info', 'info'],
+         options=['Your own ship', 'UFO', 'Police'], colors=['', 'info', 'info'],
          apply_mode='login',
+         # fork (user report 2026-12-17): G-Admincloak and Goliath Admin are gone, client 1.1.120 has no model for them (catalog.json: only a
+         # webm): the ship was never created, the map stayed empty; a save that had one is read as the UFO (clean)
          option_description=['In admin mode you still show your own ship.',
                            "Admin ship (ship_admin): the same model as the game's UFO alien.",
-                           'Police ship (ship_police).',
-                           "The admin's cloaking ship (ship_g-admincloak).",
-                           "The Goliath's admin design (admincloak)."],
+                           'Police ship (ship_police).'],
          description="In admin mode your ship looks like this; its stats (hit points, speed, equipment) are your own ship's."),
     _b('admin_spectator', 'Spectator (invulnerable)', 'manager', 'In admin mode aliens and bots do not attack you and you take no damage; you can roam the maps '
                                                                  'freely and watch the bots.', apply_mode='instant'),
@@ -438,7 +438,10 @@ def clean(raw):
             elif s['type'] == 'bool':
                 out[key] = bool(v)
             elif s['type'] == 'level':
-                out[key] = min(len(s['options']) - 1, max(0, int(v)))
+                v = int(v)
+                if key == 'admin_ship' and v >= len(s['options']):
+                    v = 1                                 # fork: a removed admin ship (no model in the client) -> the UFO
+                out[key] = min(len(s['options']) - 1, max(0, v))
             elif s['type'] == 'number':
                 v = float(v)
                 if v != v:                                # NaN
