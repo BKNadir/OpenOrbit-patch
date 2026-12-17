@@ -1819,7 +1819,11 @@ async function renderServer() {
     h('div', { class: 'set-row' }, h('div', null, h('div', { class: 'name' }, T('When the panel window closes')), h('div', { class: 'help' }, T('If a game is running it waits, then the panel and servers close; or everything closes right away.'))),
       h('div', { class: 'ctl' }, seg('when_window_closes', [['wait', T('Close when the game ends')], ['close', T('Close right away')]]))),
     h('div', { class: 'set-row' }, h('div', null, h('div', { class: 'name' }, T('Rotate logs')), h('div', { class: 'help' }, T("Logs over 5 MB are kept as .1, .2, .3 at startup."))),
-      h('div', { class: 'ctl' }, h('label', { class: 'switch' }, h('input', { type: 'checkbox', checked: cfg.rotate_logs, onchange: e => saveCfg({ rotate_logs: e.target.checked }) }), h('span')))));
+      h('div', { class: 'ctl' }, h('label', { class: 'switch' }, h('input', { type: 'checkbox', checked: cfg.rotate_logs, onchange: e => saveCfg({ rotate_logs: e.target.checked }) }), h('span')))),
+    h('div', { class: 'set-row' }, h('div', null, h('div', { class: 'name' }, T('Log in automatically')), h('div', { class: 'help' }, T('The client presses START by itself when it opens, for every save.'))),
+      h('div', { class: 'ctl' }, h('label', { class: 'switch' }, h('input', { type: 'checkbox', checked: !!cfg.auto_login, onchange: e => saveCfg({ auto_login: e.target.checked }) }), h('span')))),
+    h('div', { class: 'set-row' }, h('div', null, h('div', { class: 'name' }, T('Open the client again after a crash')), h('div', { class: 'help' }, T('The 32-bit client can run out of memory after long sessions; it opens again by itself and the servers keep running.'))),
+      h('div', { class: 'ctl' }, h('label', { class: 'switch' }, h('input', { type: 'checkbox', checked: cfg.relaunch_after_crash !== false, onchange: e => saveCfg({ relaunch_after_crash: e.target.checked }) }), h('span')))));
   const ports = h('div', { class: 'card' }, h('h2', null, icon('link'), T('Ports')),
     h('p', { class: 'desc' }, T("If the server won't start, another process (a server left over from a previous session or another program) may be holding the ports.")),
     h('div', { id: 'port-list' }), h('div', { class: 'row' }, btn(T('Check ports'), () => checkPorts(), 'sm', 'search')));

@@ -23,6 +23,8 @@ DEFAULTS = {
     'backup_interval_min': 30,          # automatic backup interval while the game is open (0: off)
     'when_client_closes': 'close',   # close: the servers the panel opened shut down | on: they stay open
     'rotate_logs': True,          # large logs rotate at startup as .1, .2 ...
+    'auto_login': False,          # fork: the client presses START by itself (web.auto_start; the game's own Settings box works too)
+    'relaunch_after_crash': True,  # fork: a client that crashed (exit code not 0) opens again with the servers still running
     'when_window_closes': 'wait',   # when the panel window closes: wait (if the game is running, closes when it ends) | close (closes everything)
     'update': 'auto',       # new version on GitHub (updater.py): auto install | notify (just notify) | off
     'fast_download': False,         # the client download with CONNECTIONS connections (client_download.py); a single connection when off

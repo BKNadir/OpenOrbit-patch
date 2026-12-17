@@ -65,7 +65,14 @@ def profile(path=None):
 
 def auto_start(path=None):
     """Settings > Gameplay "Log into client automatically" (gameplaySettingsModule.autoStart; never saved: off, as the client shows it). The
-    client sees it in the login data (autoStartEnabled) and the client patch presses START once when the client opens."""
+    client sees it in the login data (autoStartEnabled) and the client patch presses START once when the client opens. Fork: the panel's
+    "Log in automatically" (Server page, panel.json auto_login) turns it on for every save."""
+    try:
+        import paths as PTH
+        if json.load(open(PTH.PANEL, encoding='utf8')).get('auto_login'):
+            return True
+    except (OSError, ValueError, AttributeError, ImportError):
+        pass
     try:
         d = json.load(open(path or PROFILE_PATH or default_profile(), encoding='utf8'))
         gp = (d.get('settings') or {}).get('gameplaySettingsModule') or {}

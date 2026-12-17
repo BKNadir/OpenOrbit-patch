@@ -1139,7 +1139,34 @@ def on_client_exit(early):
         return
     if early:
         return
+    if crash_relaunch():
+        return
     clients_closed()                              # if extra clients are running the servers stay open
+
+
+CRASH_RELAUNCH_SEC = 5
+
+
+def crash_relaunch():
+    """Fork (user report 2026-12-17): the 32-bit client runs out of address space after ~1.5 h (memory.log: virtual 3.7 GB, exit code
+    0xC0000005). With "Open the client again after a crash" it opens again by itself while the servers and the Auto Mode keep running
+    (with "Log in automatically" it goes straight back in game). True if a new client is being opened."""
+    last = MANAGER.last_client or {}
+    if not CFG.get('relaunch_after_crash', True) or last.get('code') in (0, None) or STATE['window_closed']:
+        return False
+    if not MANAGER.running() or STATE['play']['running'] or MULTI.live():
+        return False
+    MANAGER.log('client crashed (code %s): opening it again' % last.get('code'))
+
+    def again():
+        try:                                      # the crashed session's client log is kept (the new client writes client.log again)
+            shutil.copyfile(os.path.join(PTH.LOGS, 'client.log'), os.path.join(PTH.LOGS, 'client.crash.log'))
+        except OSError:
+            pass
+        time.sleep(CRASH_RELAUNCH_SEC)            # the dead process leaves the process list first (launch refuses another client)
+        launch()
+    threading.Thread(target=again, daemon=True).start()
+    return True
 
 
 MANAGER.on_client_exit = on_client_exit
