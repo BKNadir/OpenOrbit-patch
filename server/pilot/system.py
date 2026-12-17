@@ -456,6 +456,17 @@ class Pilot:
         self.note('Could not take a box: skipped.')
         return True
 
+    def box_shot(self, s, cfg):
+        """Flying to a box (fork, user report 2026-12-17: it stopped firing while it went for the chests): an alien the hunt may take within
+        laser range to fire at on the way, without turning toward it (the one already fired at while it stays in range, else the nearest),
+        in every mode that takes boxes; None when nothing is in range."""
+        hx, hy = s['hero']
+        ignore = cfg.get('ignore') or ()
+        near = [n for n in s['npcs'] if n['ok'] and n['allowed'] and n['id'] not in ignore and not n.get('forbidden')
+                and B.dist(hx, hy, n['x'], n['y']) <= s['R']]
+        keep = next((n for n in near if n['id'] == self.shot), None)
+        return keep or B.nearest(near, hx, hy)
+
     def grab_box(self, s, cfg, it, now):
         """In a fight with main target it: fly to a box of a kind picked up in a fight (boxes 'in_fight', brain.pick_fight_box) and take
         it, the lasers still on the target -> whether the ship went for one. Not while a lure draws the target out of an immobile alien's
@@ -560,7 +571,9 @@ class Pilot:
                                        shield_max=it.get('shield_max', 0), dist=int(d), range=int(s['R']), reach=int(B.rng(it)),
                                        keep=[int(kmin), int(kmax)], attackers=sum(1 for n in s['npcs'] if n['engaged']))
             return
-        self.drop_target()
+        shot = self.box_shot(s, cfg) if kind == 'box' else None
+        if shot is None:
+            self.drop_target()
         self.leave_sab()
         self.track = None
         if kind == 'box':
@@ -568,6 +581,9 @@ class Pilot:
                 return
             TRAVEL.busy(self)
             self.mode = 'box'
+            if shot is not None:                    # fork: on the way to the box the lasers fire at an alien within range
+                self.target, self.shot = None, shot['id']
+                act.attack(shot['id'])
             bc = cfg.get('boxes') or {}
             act.collect(it['hash'], now, buy_key=bc.get('buy_keys'), craft_key=bc.get('craft_keys'))     # flies onto the box, takes it there
             return
