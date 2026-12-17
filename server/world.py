@@ -2020,6 +2020,10 @@ class World:
             self._effect_destination = None
             speed = self.p.d['ship'].get('speed', 300)
             x, y = f['targetX'], f['targetY']
+            if now < getattr(getattr(self, 'alien', None), 'mirror_end', 0):
+                # fork (user report 2026-12-17): under reversed controls (Boss StreuneR) the client mirrors the click around the ship, which can
+                # land beyond the map's edge and fly the ship into the radiation zone; the reversed move stays on the map
+                x, y = max(0, min(self.map_w, x)), max(0, min(self.map_h, y))
             if speed <= 0:
                 self._effect_destination = (x, y)          # while standing, a new request replaces the old pending target
                 x, y = self.hero_pos(now)

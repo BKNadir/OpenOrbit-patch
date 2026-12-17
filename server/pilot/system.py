@@ -232,8 +232,8 @@ class Pilot:
             return
         now = time.time()
         tx, ty = f.get('targetX', 0), f.get('targetY', 0)
-        if self.act.ours(tx, ty, now):
-            return
+        if self.act.ours(tx, ty, now) or self.act.mirrored(now):
+            return                                  # fork: a move under reversed controls is the client mirroring ours, not a click
         if math.hypot(tx - f.get('positionX', tx), ty - f.get('positionY', ty)) <= A.base.OWN_MOVE_DIST:
             return                                  # the client stops where it stands after a jump: not the player's click
         self.pause_until = now + self.cfg['pause_sec']

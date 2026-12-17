@@ -256,6 +256,17 @@ class Live(unittest.TestCase):
         C.save(self.pilot.cfg_path, c)
         self.pilot.tick(time.time())
 
+    def test_reversed_controls_keep_the_ship_on_the_map(self):
+        """User report 2026-12-17: Boss StreuneR reversed the controls, the client mirrored the move and the ship flew into the radiation
+        zone (y 13114 on a 13100 map) while the Auto Mode paused for a 'manual move'."""
+        self.enable()
+        self.w.alien.mirror_end = time.time() + 5
+        self.w.on_move(dict(positionX=10000, positionY=12900, targetX=10000, targetY=13600))
+        self.assertLessEqual(self.w.hero.y1, self.w.map_h)
+        self.pilot.client_move(self.w, dict(positionX=10000, positionY=12900, targetX=10000, targetY=13600))
+        self.assertLess(getattr(self.pilot, 'pause_until', 0), time.time())             # not taken for a click of the player
+        self.assertTrue(self.pilot.act.mirrored())
+
     def test_status_carries_the_live_map(self):
         n = self.w.spawn_npc_at('84', 11000, 6000)
         self.pilot.tick(time.time())

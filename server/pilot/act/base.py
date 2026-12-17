@@ -288,7 +288,8 @@ class Base:
             return False
         self.last_move = now
         self.sent = [s for s in self.sent if now - s[2] < OWN_MOVE_SEC][-4:] + [(x, y, now)]
-        if self.mode == 'server':
+        if self.mode == 'server' or self.mirrored(now):      # fork: under reversed controls the client would mirror a HeroMoveCommand
+            speed = speed if speed > 0 else 300
             ms = w.hero.go(x, y, speed, now)
             w.p.d['position'].update(x=x, y=y)
             w.p.dirty = True
@@ -298,6 +299,11 @@ class Base:
         else:
             w.send([('HeroMoveCommand', {'x': x, 'y': y})])
         return True
+
+    def mirrored(self, now=None):
+        """Reversed controls on the ship (alien.reverse_controls: Boss StreuneR, Boss Saimon, Streuner Turret)."""
+        now = time.time() if now is None else now
+        return now < getattr(getattr(self.w, 'alien', None), 'mirror_end', 0)
 
     def ours(self, x, y, now):
         """Whether a MoveRequest to (x, y) answers one of our orders (hero_move) rather than a click of the player."""
