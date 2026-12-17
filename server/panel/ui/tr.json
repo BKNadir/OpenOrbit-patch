@@ -2108,6 +2108,7 @@
 "Repair per minute": "Dakikada onarım",
 "Repair ship": "Gemiyi onar",
 "Repair the P.E.T. when it is destroyed": "P.E.T. yok edilince onar",
+"P.E.T. repairs the ship below (% HP, 0: off)": "P.E.T. gemiyi şunun altında onarır (% HP, 0: kapalı)",
 "Ship low: HP Link, then Combo Ship Repair": "Gemi zayıf: HP Bağı, sonra kombo onarım",
 "Under the HP % above: HP Link when it is ready (the P.E.T. takes the ship's damage), else Combo Ship Repair, else the low HP gear.": "Yukarıdaki HP %'sinin altında: hazır olunca HP Bağı (P.E.T. geminin hasarını alır), yoksa kombo onarım, yoksa düşük HP gear'ı.",
 "Repair the P.E.T. below (% of its HP, 0: off)": "P.E.T.'i şunun altında onar (HP %'si, 0: kapalı)",

@@ -1394,7 +1394,8 @@ PILC.push({ id: 'pet', tab: 'support', order: 20, build: () => {
         field(T('Repair up to (U)'), pilNum('pet.repair_max', 0, 10000000, 100))) : pilNoGame(),
       pilCheck('pet.repair', T('Repair the P.E.T. when it is destroyed')),
       pilCheck('pet.hp_link', T('Ship low: HP Link, then Combo Ship Repair'), T('Under the HP % above: HP Link when it is ready (the P.E.T. takes the ship\'s damage), else Combo Ship Repair, else the low HP gear.')),
-      pilFields(field(T('Repair the P.E.T. below (% of its HP, 0: off)'), pilNum('pet.repair_pct', 0, 100))),
+      pilFields(field(T('P.E.T. repairs the ship below (% HP, 0: off)'), pilNum('pet.ship_repair_pct', 0, 100)),
+        field(T('Repair the P.E.T. below (% of its HP, 0: off)'), pilNum('pet.repair_pct', 0, 100))),
       pilCheck('pet.collect', T('P.E.T. collects the boxes (automatic collector gear)'), T('In every mode, galaxy gates included; the low HP gear still comes first.')),
       pilCheck('pet.collect_cargo', T('The P.E.T. takes cargo boxes too')),
       pilFields(field(T('Collector speed (x the ship)'), pilNum('pet.collect_speed', 1, 20)))));

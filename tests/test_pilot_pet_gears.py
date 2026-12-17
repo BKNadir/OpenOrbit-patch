@@ -47,6 +47,14 @@ class LowHpGear(unittest.TestCase):
         self.assertIsNone(SUP.low_hp_gear(act, self.c, state(gear=PETM.REPAIR_PET, hp_pct=97), 90))
         self.assertIsNone(SUP.low_hp_gear(act, dict(self.c, repair_pct=0), state(hp_pct=20), 90))
 
+    def test_pet_repairs_the_ship_under_its_own_threshold(self):
+        c = dict(self.c, ship_repair_pct=70)
+        act = FakeAct(self.all)
+        self.assertEqual(SUP.low_hp_gear(act, c, state(), 60), PETM.COMBO_REPAIR)
+        self.assertEqual(SUP.low_hp_gear(act, c, state(gear=PETM.COMBO_REPAIR), 85), PETM.COMBO_REPAIR)     # until 95 %
+        self.assertIsNone(SUP.low_hp_gear(act, c, state(gear=PETM.COMBO_REPAIR), 96))
+        self.assertIsNone(SUP.low_hp_gear(act, self.c, state(), 60))                                         # 0: off
+
     def test_the_ship_comes_before_the_pet(self):
         self.assertEqual(SUP.low_hp_gear(FakeAct(self.all), self.c, state(hp_pct=10), 30), PETM.HP_LINK)
 

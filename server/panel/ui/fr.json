@@ -2108,6 +2108,7 @@
 "Repair per minute": "Réparation par minute",
 "Repair ship": "Réparer le vaisseau",
 "Repair the P.E.T. when it is destroyed": "Réparer le P.E.T. quand il est détruit",
+"P.E.T. repairs the ship below (% HP, 0: off)": "Le P.E.T. répare le vaisseau sous (% PV, 0 : désactivé)",
 "Ship low: HP Link, then Combo Ship Repair": "Vaisseau bas : Lien de PV, puis réparation combo",
 "Under the HP % above: HP Link when it is ready (the P.E.T. takes the ship's damage), else Combo Ship Repair, else the low HP gear.": "Sous le % de PV ci-dessus : Lien de PV dès qu'il est prêt (le P.E.T. encaisse les dégâts du vaisseau), sinon réparation combo du vaisseau, sinon le gear PV bas.",
 "Repair the P.E.T. below (% of its HP, 0: off)": "Réparer le P.E.T. sous (% de ses PV, 0 : désactivé)",
