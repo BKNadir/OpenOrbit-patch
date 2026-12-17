@@ -215,7 +215,12 @@ class Bot:
         if loot.startswith('ship_'):
             if not (K.ITEMS['ships'].get(loot) or {}).get('hp') or loot in YM.MOD_SHIPS:
                 return False                             # a design that is only a look: not a ship; bots never fly the moderator ships
-            e['ship'] = loot
+            from . import builds as BD
+            h = BD.hangar(self)                         # fork: every ship bought stays in the hangar (several builds)
+            if loot not in h:
+                h.append(loot)
+            if BD.worth(self, loot) >= BD.worth(self, e['ship']):
+                e['ship'] = loot                         # flown at once only when it is worth at least the current one (no step back)
         elif loot in K.ITEMS['lasers']:
             e['laser'][loot] = e['laser'].get(loot, 0) + n
         elif loot in K.ITEMS['shield_generators']:

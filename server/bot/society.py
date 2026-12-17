@@ -331,6 +331,7 @@ def party(y, b, now):
     import group as GR
     import community as TP
     from . import playstyle as PL
+    from . import builds as BD
     g = GR.group_of(b.uid)
     if g is not None:
         humans = [u for u in g.members if u < 1800000000 or u >= 1900000000]
@@ -340,7 +341,26 @@ def party(y, b, now):
             b.party_until = None
             b.party_cd = now + b.r.uniform(3600, 4 * 3600)     # does not form a new group right away
             b.event('left_group', now)
+            BD.fly(b, BD.best_power(b))                        # alone again: the ship worth most on its own
+            return
+        if BD.coordinator(y, g) is b and now >= b.__dict__.get('roles_at', 0):
+            # fork: the group's builds (builds.py): roles given out, each bot on the ship of its role; a bot-only group invites a pilot
+            # that brings a missing role (two Citadels, a Hammerclaw, a Solace ... then damage)
+            b.roles_at = now + 60
+            BD.assign(y, g)
+            if not humans:
+                def invite(o):
+                    if TP.find(uid=o.uid) is None:
+                        return False
+                    GR.handle(person(b), 'GroupInvitationRequest', {'candidateId': o.uid})
+                    o.party_until = (b.__dict__.get('party_until') or now + PARTY_MIN[0]) + b.r.uniform(-600, 600)
+                    b.event('group_invite', now, name=o.name)
+                    return True
+                BD.recruit(y, b, g, now, invite)
         return
+    if now >= b.__dict__.get('ship_at', 0):
+        b.ship_at = now + 600
+        BD.fly(b, BD.best_power(b))                            # alone: the ship of its hangar worth most
     if now < b.__dict__.get('party_cd', 0):
         return
     if b.target is None or b.target.name not in ('grinding', 'quest', 'resting', 'exploring'):

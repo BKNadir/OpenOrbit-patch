@@ -202,8 +202,9 @@ def _candidates(bot):
             y['laser'][filler[0]] = y['laser'].get(filler[0], 0) + filler[1]
         new_values = K.values(y, shield_share)
         power = new_values['power'] - base
-        if new_values['power'] < base and not (force and bot.k.get('savings') == loot):
-            return                                        # never a step back (user request 2026-12-17): only a clan order / saving goal may
+        if new_values['power'] < base and not force:
+            return                                        # never a step back (user request 2026-12-17); a wished or ordered ship goes to the
+            # hangar and is flown only when it is worth at least the current one (state.add, builds.py)
         if loot.startswith('ship_'):                     # taste: the power as the bot weighs it on the ship it likes (not everyone converges on one ship);
             # lean: aliens are hunted for income, the kill speed decides it and HP beyond survival adds little: a ship that trades damage for
             # HP (Citadel: 7 lasers, 650,000 HP) counts a little less, one that trades HP for damage a little more
@@ -242,8 +243,9 @@ def _candidates(bot):
             old_slots = K.ITEMS['drones']['drone_flax']['slot'] if replacing else 0
             missing = max(0, d.get('slot', 1) - old_slots - backup)
             attempt(loot, n, (best, missing) if best and missing else None)
+    owned = set(bot.k.get('hangar') or ())
     for loot in K.ships():
-        if loot != e['ship']:
+        if loot != e['ship'] and loot not in owned:
             attempt(loot)
     wanted = bot.k.get('savings') or wish(bot)
     if wanted and not any(c[3] == wanted for c in out) and (wanted.startswith('ship_') or any(
@@ -294,6 +296,10 @@ def candidate(bot):
     exchange = None if bot.k.get('savings') else flax_exchange(bot, all_candidates, currency)
     if exchange is not None:              # Flax -> Iris, Apis, Zeus: as soon as it is affordable, ahead of the ship wish and the other purchases
         return exchange, wished
+    from .. import builds as BD
+    second = BD.role_purchase(bot, currency) or BD.upgrade_role_ship(bot, currency)
+    if second is not None:                # a ship for a group role (second build), bought into the hangar when the pilot is comfortable
+        return second, wished
     target = next((c for c in all_candidates if c[3] == (bot.k.get('savings') or wished)), None)
     if target is not None:                       # its own chosen saving goal (the agent's save-up tool) or its ship wish: it buys only that
         if currency[target[1]] >= target[2] or (wished and bot.k[{'C': 'credits', 'U': 'uridium'}[target[1]]] >= target[2]):

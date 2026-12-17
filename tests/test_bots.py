@@ -1246,6 +1246,8 @@ class DecisionTrialFindings(unittest.TestCase):
     def test_rich_bot_buys_the_big_upgrade_not_the_cheapest_efficient_one(self):
         y, b = self.grown()
         b.k['credits'], b.k['uridium'] = 80_000_000, 2_000_000
+        b.k['gear']['drone'] = {'drone_iris': 8, 'drone_apis': 1, 'drone_zeus': 1}      # the drones come first (shopping.flax_exchange, user request
+        b.k['gear'].pop('drone_design', None)                                         # 2026-12-17): this is about the choice after them
         b._candidates = None
         best = max(SHOP.candidates(b), key=lambda c: c[0])
         with patch('bot.playstyle.impulse_chance', return_value=0.0):     # the deliberate choice, not a random impulse buy

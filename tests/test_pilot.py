@@ -678,8 +678,9 @@ class QuestReach(QuestMode):
         act.gate_ok = lambda key: key == 'alpha'
         g = act.cond_goal(cond(1, 80, 1, ['1', 'ALPHA', '51'])['condition'])
         self.assertEqual((g['kind'], g['gate']), ('gate', 'alpha'))
-        g = act.cond_goal(cond(1, 6, 3, ['12'])['condition'])                               # Protegit: only in the gates' waves
-        self.assertEqual((g['kind'], g['gate']), ('gate', 'alpha'))
+        g = act.cond_goal(cond(1, 6, 3, ['12'])['condition'])                               # Protegit: brought out by a Cubikon's hit (fork
+        self.assertEqual(g['kind'], 'kill')                                                  # d0efd29, alien_abilities.json summon_on_hit)
+        self.assertTrue(g['summon'] and g['maps'], g)
         g = act.cond_goal(cond(1, 6, 3, ['44'], [(77, ['@LoW'])])['condition'])              # a LoW alien on LoW
         self.assertEqual((g['kind'], g['maps']), ('kill', [200]))
 
