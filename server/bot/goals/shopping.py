@@ -257,6 +257,8 @@ def _candidates(bot):
     out += TECH.candidates(bot)                               # rocket launcher
     from .. import particles as PT
     out += PT.candidates(bot)                                 # fork: particle cannons, breakers, drives, lenses
+    from .. import modules as MO
+    out += MO.candidates(bot)                                 # fork: ship modules
     return out
 
 

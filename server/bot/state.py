@@ -233,6 +233,12 @@ class Bot:
             e['drone'][loot] = e['drone'].get(loot, 0) + n
         elif loot in K.ITEMS['combat_items']['launcher']['kinds']:
             e['launcher'] = loot                       # rocket launcher (technology.py)
+        elif loot.startswith('equipment_shipupgrade_'):
+            from . import modules as MO
+            return MO.equip(self, loot)                   # fork: ship module, unstable module (modules.py)
+        elif loot.startswith('equipment_core_'):
+            from . import modules as MO
+            return MO.add_core(self, loot)                # fork: Quantum Fluid Core (modules.py)
         elif loot.startswith(('equipment_weapon_cannon_', 'equipment_cannon_shield_', 'equipment_weapon_drive_', 'equipment_lens_')):
             from . import particles as PT
             return PT.equip(self, loot)                   # fork: particle cannon, breaker, drive, lens (particles.py)

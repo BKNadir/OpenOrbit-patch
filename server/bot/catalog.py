@@ -156,6 +156,9 @@ def values(gear, shield_share=0.6):
     if gear.get('skills') or gear.get('upgrade'):
         from . import progression as PG
         d = PG.apply(gear, d, COMBAT['laser_hit_chance'])     # fork: pilot skills and equipment upgrades (progression.py)
+    if gear.get('modules') or gear.get('qfc'):
+        from . import modules as MO
+        d = MO.apply(gear, d, COMBAT['laser_hit_chance'])     # fork: ship modules and Quantum Fluid Cores (modules.py)
     return d
 
 

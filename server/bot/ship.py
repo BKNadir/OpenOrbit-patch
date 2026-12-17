@@ -765,7 +765,9 @@ def _fire(b, pvp=False, ammo=None):
     multiplier = K.ITEMS['laser_ammo'].get(ammo or b.k['gear']['ammunition'], {}).get('multiplier', 1)
     lab = b.body.lab_shot if b.body is not None and hasattr(b.body, 'lab_shot') else 0.0
     from . import progression as PG
+    from . import modules as MO
     return int(sum(y['laser']) * multiplier * (1 + lab) * PG.laser_factor(b.k['gear'], pvp)      # fork: upgrades and hunting skills
+               * MO.damage_factor(b.k['gear'], pvp)                                           # fork: ship modules, QFC
                * random.uniform(*K.ITEMS['damage_random']))
 
 
@@ -817,11 +819,14 @@ def fire(w, n, now):
     is_hard = o is not None or (m is not None and (m.bot is not None or (m.d.get('hp', 0) + m.d.get('shield', 0))
                                                / max(1, n.bot.value()['dps']) > WP.HARD_SEC))
     from . import progression as PG
-    landed = random.random() < AC.aim(n, WD.COMBAT['laser_hit_chance'] + PG.hit_bonus(n.bot.k['gear']), is_hard)   # AIM CPU, Electro-Optics
+    from . import modules as MO
+    landed = random.random() < AC.aim(n, WD.COMBAT['laser_hit_chance'] + PG.hit_bonus(n.bot.k['gear'])          # AIM CPU, Electro-Optics,
+                                      + MO.effects(n.bot.k['gear']).get('laser_hit_chance', 0), is_hard)           # modules
     if landed and m is not None and m.bot is not None and m.__dict__.get('ab_on'):
         landed = random.random() >= AB.mods(m, now).get('evasion', 0)                 # Scramble: the target evades
     if landed and m is not None and m.bot is not None:
-        landed = random.random() >= min(0.5, PG.skill_value(m.bot.k['gear'], 'evasion'))   # fork: Evasive Maneuvers
+        landed = random.random() >= min(0.5, PG.skill_value(m.bot.k['gear'], 'evasion')            # fork: Evasive Maneuvers,
+                                        + MO.effects(m.bot.k['gear']).get('evasion', 0))           # modules, QFC
     boost = (1 + n.__dict__.get('damage_bonus', 0)) * (AB.out_factor(n, 'laser', now) if n.__dict__.get('ab_on') else 1.0)
     if o is not None:
         msgs = [run]
@@ -972,13 +977,16 @@ def rocket(w, n, target, m, o, now):
     n.rocket_ready = now + (min(WP.rocket_cooldown(b), fast / 1000.0) if fast else WP.rocket_cooldown(b))
     r = K.ITEMS['rockets'][rocket]
     from . import progression as PG
-    landed = random.random() < r.get('hit', WD.COMBAT['rocket_hit_chance']) + PG.hit_bonus(b.k['gear'], 'rocket')    # Heat-Seeking Missiles
+    from . import modules as MO
+    mo = MO.effects(b.k['gear'])
+    landed = random.random() < r.get('hit', WD.COMBAT['rocket_hit_chance']) + PG.hit_bonus(b.k['gear'], 'rocket') \
+        + mo.get('rocket_hit_chance', 0)                                                  # Heat-Seeking Missiles, modules
     _broadcast(w, [legacy('0|v|%d|%d|%s|%d|0|0' % (n.id, target, 'H' if landed else 'M', r.get('uid', 1)))], n.id, target)
     if not landed:
         return
     from . import lab as LB
     dmg = int(r.get('pvp_damage' if (o is not None or (m is not None and m.bot is not None)) else 'damage', r['damage'])
-              * random.uniform(0.85, 1.0) * (1 + LB.bonus(b, LB.ROCKET) + PG.skill_value(b.k['gear'], 'rocket'))      # Rocket Fusion
+              * random.uniform(0.85, 1.0) * (1 + LB.bonus(b, LB.ROCKET) + PG.skill_value(b.k['gear'], 'rocket') + mo.get('rocket', 0))      # Rocket Fusion, modules
               * (AB.out_factor(n, 'rocket', now) if n.__dict__.get('ab_on') else 1.0))
     LB.spend(b, LB.ROCKET, 1)
 

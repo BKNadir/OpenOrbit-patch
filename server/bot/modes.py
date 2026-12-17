@@ -414,6 +414,9 @@ class Echoes(Mod):
         if st.get('cleared', 0) <= self.level_no(bot):
             grant_list(bot, s.get('first'), rng)
             st['cleared'] = self.level_no(bot) + 1
+        if s.get('type') == 'boss':
+            from . import modules as MO
+            MO.echo_chest(bot, s['level'], rng)       # fork: the boss level's Echo chest (echoes.py), opened with a key -> a QFC
         grant_list(bot, [['currency_uridium', t['uridium_base'] + t['uridium_level'] * s['level']],
                         ['ammunition_laser_ucb-100', t['ucb_base'] + t['ucb_level'] * s['level']]], rng)
 
