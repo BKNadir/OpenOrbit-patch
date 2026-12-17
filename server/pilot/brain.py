@@ -349,10 +349,16 @@ def needs_lure(s, cfg, t):
 def pick_box(s, cfg, thr):
     hx, hy = s['hero']
     ignore = cfg.get('ignore_boxes') or ()
-    boxes = [b for b in s['boxes'] if cfg['boxes'].get(b['kind']) and dist(b['x'], b['y'], hx, hy) <= cfg['box_radius']
+    boxes = [b for b in s['boxes'] if cfg['boxes'].get(b['kind']) and dist(b['x'], b['y'], hx, hy) <= box_reach(b, cfg['box_radius'])
              and danger(b['x'], b['y'], thr) == 0 and b['hash'] not in ignore and takes(b['x'], b['y'], cfg)
              and not walled(s, b['x'], b['y'])]
     return by_way(s, boxes, box_score(cfg))
+
+
+def box_reach(b, radius):
+    """How far a box of this kind is gone for: a booty chest anywhere on the map (fork, user request 2026-12-17: the bot knows where the
+    chests are and goes straight for them; they are few and slow to come back), the others within radius."""
+    return float('inf') if b['kind'] == 'booty' else radius
 
 
 def box_score(cfg):
@@ -375,18 +381,31 @@ def pick_fight_box(s, cfg, thr):
     ignore = cfg.get('ignore_boxes') or ()
 
     def reach(b):
-        return cfg['box_radius'] if b['kind'] in first else min(bc.get('fight_radius', 0), cfg['box_radius'])
+        return box_reach(b, cfg['box_radius'] if b['kind'] in first else min(bc.get('fight_radius', 0), cfg['box_radius']))
     boxes = [b for b in s['boxes'] if b['kind'] in kinds and bc.get(b['kind']) and dist(b['x'], b['y'], hx, hy) <= reach(b)
              and danger(b['x'], b['y'], thr) <= here and b['hash'] not in ignore and takes(b['x'], b['y'], cfg)
              and not walled(s, b['x'], b['y']) and not in_statics(s, b['x'], b['y'])]
     return by_way(s, boxes, box_score(cfg))
 
 
-def keep_band(s, cfg, t):
-    """(closest, farthest) distance to keep from t: kite_min..kite_max of the laser range, its inner edge pushed out past t's attack range
-    plus range_gap while the laser still reaches (a target firing farther than that: the band's outer edge, the least time in its range).
-    A rocket dip (rocket_band: cfg 'dip') is kept as it is."""
+KITE_CAP = 900               # fork: the range the band is measured on is at most this (or just past the target's own range)
+
+
+def kite_range(s, cfg, t):
+    """The laser range the kept band is measured on (fork, user report 2026-12-17): the real one up to KITE_CAP, or just past t's own firing
+    range plus range_gap when that is farther. With the panel's weapon range at x100 (60,000) the band was 48,000..57,000 away from the
+    target, so the ship flew off into the map's corners while it fired; the lasers still reach from the nearer band."""
     R = s['R']
+    if R <= KITE_CAP:
+        return R
+    return min(R, max(KITE_CAP, (rng(t) + cfg.get('range_gap', 0)) / max(0.1, cfg['kite_min']) + 50))
+
+
+def keep_band(s, cfg, t):
+    """(closest, farthest) distance to keep from t: kite_min..kite_max of the laser range (kite_range), its inner edge pushed out past t's
+    attack range plus range_gap while the laser still reaches (a target firing farther than that: the band's outer edge, the least time in
+    its range). A rocket dip (rocket_band: cfg 'dip') is kept as it is."""
+    R = kite_range(s, cfg, t)
     lo, hi = cfg['kite_min'] * R, cfg['kite_max'] * R
     if cfg.get('dip'):
         return lo, hi
@@ -501,7 +520,7 @@ def rocket_band(s, cfg, t, thr, reach):
     and a dip would only add hits; SW4 measurement), the ship takes its fire easily (HP at DIP_HP % or more, HP + shield for DIP_HITS of its shots) and
     no other alien's zone covers the target (thr: the threats but t); cfg otherwise. Once the rocket is gone the band is the normal one
     again: the ship backs off."""
-    R, (hx, hy) = s['R'], s['hero']
+    R, (hx, hy) = kite_range(s, cfg, t), s['hero']
     if not reach or reach >= keep_band(s, cfg, t)[0] or dist(hx, hy, t['x'], t['y']) <= reach:
         return cfg
     if (not t.get('aggressive') or hp_pct(s) < DIP_HP or s['hp'] + s.get('shield', 0) < DIP_HITS * t.get('damage', 0)

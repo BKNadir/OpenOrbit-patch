@@ -456,12 +456,12 @@ class Pilot:
         self.note('Could not take a box: skipped.')
         return True
 
-    def grab_box(self, s, cfg, it, pet_works, now):
+    def grab_box(self, s, cfg, it, now):
         """In a fight with main target it: fly to a box of a kind picked up in a fight (boxes 'in_fight', brain.pick_fight_box) and take
         it, the lasers still on the target -> whether the ship went for one. Not while a lure draws the target out of an immobile alien's
-        zone, nor when the mode takes no boxes or the P.E.T. collects them (fork)."""
+        zone, nor when the mode takes no boxes (cfg: without the kinds the P.E.T.'s collector takes, fork)."""
         b = None
-        if MODES.allows(self, 'boxes') and not pet_works and not B.needs_lure(s, cfg, it):
+        if MODES.allows(self, 'boxes') and not B.needs_lure(s, cfg, it):
             b = B.pick_fight_box(s, cfg, B.threats(s, cfg, it['id']))
         if b is not None and self.track_box(b['hash'], B.dist(*s['hero'], b['x'], b['y']), now):
             b = None
@@ -498,11 +498,14 @@ class Pilot:
                 self.mode = label
             return bool(label) or not self.cfg['enabled']
 
-        pet_works = self.cfg['pet']['enabled'] and self.cfg['pet']['collect'] and act.pet_collecting()     # fork: only the P.E.T. collects
+        pet_works = self.cfg['pet']['enabled'] and self.cfg['pet']['collect'] and act.pet_collecting()
+        # fork: the P.E.T.'s collector takes the bonus and event boxes (and cargo with collect_cargo); the ship still takes the rest, the
+        # booty chests first of all (the collector never opens one). Before, with the collector out the ship took no box at all.
+        bcfg = cfg if not pet_works else dict(cfg, boxes=dict(cfg['boxes'], bonus=False, event=False,
+                                                              cargo=cfg['boxes'].get('cargo') and not self.cfg['pet']['collect_cargo']))
 
         def hunt():
-            return B.decide(s, cfg, self.target, hunt=MODES.allows(self, 'hunt'), boxes=MODES.allows(self, 'boxes') and not pet_works,
-                            defend=cfg['defend'])
+            return B.decide(s, bcfg, self.target, hunt=MODES.allows(self, 'hunt'), boxes=MODES.allows(self, 'boxes'), defend=cfg['defend'])
 
         if not cfg['clear_path']:
             if errand():
@@ -538,7 +541,7 @@ class Pilot:
                 self.leave_sab()
             self.shot = fire['id']
             act.attack(fire['id'])
-            if self.grab_box(s, cfg, it, pet_works, now):
+            if self.grab_box(s, bcfg, it, now):
                 pass                                # a box passed by: taken while the lasers keep firing (boxes 'in_fight')
             elif not LURE.run(self, s, cfg, it, now):     # deep in an immobile alien's zone: drawn out of it first
                 thr = B.threats(s, cfg, it['id'])
