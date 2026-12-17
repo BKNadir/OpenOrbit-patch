@@ -2127,6 +2127,7 @@
 "Repair up to (U)": "Reparar até (U)",
 "Repair, home station, key bindings and state resets.": "Reparo, estação base, teclas e redefinições.",
 "Repaired at the base ({0}/{1}).": "Reparado na base ({0}/{1}).",
+"Destroyed on {0}: the ship now leaves the fight there at {1} % HP.": "Destruída em {0}: a nave agora sai do combate ali com {1} % de PV.",
 "Repaired: back to work.": "Reparado: de volta ao trabalho.",
 "Repairing": "Reparando",
 "Repairs": "Reparo",

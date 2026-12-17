@@ -2127,6 +2127,7 @@
 "Repair up to (U)": "Чинить до (U)",
 "Repair, home station, key bindings and state resets.": "Ремонт, базовая станция, назначения клавиш и сбросы.",
 "Repaired at the base ({0}/{1}).": "Отремонтирован на базе ({0}/{1}).",
+"Destroyed on {0}: the ship now leaves the fight there at {1} % HP.": "Уничтожен на {0}: теперь корабль выходит из боя там при {1} % HP.",
 "Repaired: back to work.": "Отремонтирован: снова за работу.",
 "Repairing": "Ремонт",
 "Repairs": "Ремонт",

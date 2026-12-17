@@ -99,6 +99,7 @@ class Pilot:
         self.lure = None                # drawing a target out of an immobile alien's zone (tasks/lure.py)
         self.orbit_dir = 1              # the way the ship circles its target (brain.circle_point keeps it from one step to the next)
         self.escaping = False           # fleeing from too much fire (overwhelmed): on to the safe zone even once out of the aliens' range
+        self.death_flee = {}            # map -> flee threshold raised by deaths there (tasks/recover.cautious)
         self.escape_rest = 0.0          # no escape before then (ESCAPE_REST)
         self.box_track = None           # (box hash, since when, shortest distance seen): track_box
         self.set_mode(None)
@@ -367,6 +368,9 @@ class Pilot:
                 out.update(defend=False, clear_path=False, rockets=False, launcher=False)
             if g['kind'] == 'die':                  # a quest that wants the ship destroyed: no flight, no fight back
                 out.update(flee_hp=0, resume_hp=5, escape_sec=0, defend=False, clear_path=False)
+        bump = self.death_flee.get(m)
+        if bump and out['flee_hp'] > 0:             # destroyed here before: the ship leaves the fight earlier on this map
+            out.update(flee_hp=max(out['flee_hp'], bump), resume_hp=max(out['resume_hp'], min(100, bump + 5)))
         pl = self.cfg['players']
         if pl['enabled'] and pl['action'] == 'fight' and now < self.fight_until and out.get('pvp') is None:
             out['pvp'] = ()                         # enemy pilots near: the enemy player bots are the targets (act/players.pvp_targets)

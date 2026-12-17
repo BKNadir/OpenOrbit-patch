@@ -2127,6 +2127,7 @@
 "Repair up to (U)": "Şuna kadar onar (U)",
 "Repair, home station, key bindings and state resets.": "Onarım, ana istasyon, tuş atamaları ve durum sıfırlama.",
 "Repaired at the base ({0}/{1}).": "Üste onarıldı ({0}/{1}).",
+"Destroyed on {0}: the ship now leaves the fight there at {1} % HP.": "{0} haritasında yok edildi: gemi orada artık %{1} canda savaştan çekiliyor.",
 "Repaired: back to work.": "Onarıldı: işe dönülüyor.",
 "Repairing": "Onarılıyor",
 "Repairs": "Onarım",

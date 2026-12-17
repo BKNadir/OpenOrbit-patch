@@ -267,6 +267,30 @@ class Live(unittest.TestCase):
         self.assertLess(getattr(self.pilot, 'pause_until', 0), time.time())             # not taken for a click of the player
         self.assertTrue(self.pilot.act.mirrored())
 
+    def test_deaths_make_the_ship_leave_that_map_earlier(self):
+        """User report 2026-12-17: on 1-8 the ship fled at 22-24 % HP and was destroyed seconds later, again and again (3-8, BL-3, BL-1,
+        1-8 after every repair). Each death on a map raises that map's flee threshold for the run: 25 -> 40 -> 55 -> 70 (cap)."""
+        from pilot.tasks import recover as RC
+        self.enable(flee_hp=25)
+        now = time.time()
+        self.pilot.cfg['recover'] = dict(self.pilot.cfg['recover'], revive=False)
+        self.pilot.dead_at = None
+        RC.dead(self.pilot, now)
+        self.assertEqual(self.pilot.death_flee, {'1': 40})
+        self.assertEqual(self.pilot.hunt_cfg(now)['flee_hp'], 40)
+        self.assertGreaterEqual(self.pilot.hunt_cfg(now)['resume_hp'], 45)
+        self.assertTrue(any('leaves the fight there at 40 % HP' in line for line in self.logs), self.logs[-3:])
+        for want in (55, 70, 70):
+            RC.cautious(self.pilot, '1')
+            self.assertEqual(self.pilot.death_flee['1'], want)
+        RC.cautious(self.pilot, '2')                                   # another map starts from the setting
+        self.assertEqual(self.pilot.death_flee['2'], 40)
+        self.pilot.cfg['flee_hp'] = 0                                   # fleeing off: never changed
+        RC.cautious(self.pilot, '3')
+        self.assertNotIn('3', self.pilot.death_flee)
+        self.pilot.reset_run(now)
+        self.assertEqual(self.pilot.death_flee, {})
+
     def test_status_carries_the_live_map(self):
         n = self.w.spawn_npc_at('84', 11000, 6000)
         self.pilot.tick(time.time())
