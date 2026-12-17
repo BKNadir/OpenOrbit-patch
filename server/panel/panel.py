@@ -1154,7 +1154,7 @@ def crash_relaunch():
     0xC0000005). With "Open the client again after a crash" it opens again by itself while the servers and the Auto Mode keep running
     (with "Log in automatically" it goes straight back in game). True if a new client is being opened."""
     last = MANAGER.last_client or {}
-    if not CFG.get('relaunch_after_crash', True) or last.get('code') in (0, None) or STATE['window_closed']:
+    if not CFG.get('relaunch_after_crash') or last.get('code') in (0, None) or STATE['window_closed']:
         return False
     if not MANAGER.running() or STATE['play']['running'] or MULTI.live():
         return False

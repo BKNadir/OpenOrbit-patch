@@ -88,7 +88,8 @@ class CrashRelaunch(unittest.TestCase):
         PN.MANAGER, PN.MULTI = self.mgr, types.SimpleNamespace(live=lambda: False)
         PN.launch = lambda *a, **k: self.launched.set()
         PN.CRASH_RELAUNCH_SEC = 0
-        PN.CFG = {'relaunch_after_crash': True}
+        self.cfg = {'relaunch_after_crash': True}
+        PN.CFG = types.SimpleNamespace(get=lambda key: self.cfg[key])     # PanelConfig.get takes the key only (live bug 2026-12-17)
         PN.STATE['window_closed'], PN.STATE['play']['running'] = False, False
 
     def tearDown(self):
@@ -108,7 +109,7 @@ class CrashRelaunch(unittest.TestCase):
         cases = [
             ('normal exit', lambda: self.mgr.last_client.update(code=0)),
             ('no code', lambda: self.mgr.last_client.update(code=None)),
-            ('option off', lambda: PN.CFG.update(relaunch_after_crash=False)),
+            ('option off', lambda: self.cfg.update(relaunch_after_crash=False)),
             ('window closed', lambda: PN.STATE.update(window_closed=True)),
             ('servers off', lambda: setattr(self.mgr, 'running', lambda: False)),
             ('launch running', lambda: PN.STATE['play'].update(running=True)),
