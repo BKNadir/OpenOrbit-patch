@@ -109,6 +109,49 @@ def bar_layout(path, seed):
     os.remove(path)
 
 
+def hidden_buttons(path, seed):
+    """Menu buttons hidden on the panel (settings.hidden_buttons): invisible and closed in the login's UILayoutCommand and in every
+    WindowItemCommand the server sends (player_profile.hide_buttons); shown again, a button gets its own visibility back."""
+    import settings as SET
+    import player_profile as PP
+    s = SET.BY_KEY['hidden_buttons']
+    assert s['type'] == 'list' and len(s['ids']) == len(s['options']) == len(set(s['ids']))
+    assert not {'hangar', 'stellar_pathfinder', 'vouchers', 'settings', 'logout'} & set(s['ids'])    # the login needs them / no other way back
+    assert SET.clean({'hidden_buttons': ['quests', 'nope', 'chat', 3]}) == {'hidden_buttons': ['chat', 'quests']}    # schema order, known ids
+    assert SET.clean({'hidden_buttons': 'chat'}) == {}
+    assert dict(SET.summary({'hidden_buttons': ['chat', 'quests']}))['Hidden menu buttons'] == 'Chat, Quests'
+    cfg = path + '.settings.json'
+    pr = Profile(seed, path)
+    items = lambda: {it['itemId']: it for bar in pr.generate('@arayuz')[1]['featureBars'] for it in bar['featureBarItems']}
+    shown = items()
+    try:
+        SET.write(cfg, {'hidden_buttons': ['quests', 'rankings']})
+        SET.configure(path=cfg)
+        now = items()
+        assert not now['quests']['visible'] and not now['quests']['maximized'] and not now['rankings']['visible']
+        assert {k: v['visible'] for k, v in now.items() if k not in ('quests', 'rankings')} == \
+            {k: v['visible'] for k, v in shown.items() if k not in ('quests', 'rankings')}
+        roundtrip(pr.generate('@arayuz'))
+        out = PP.hide_buttons([('WindowItemCommand', dict(shown['quests'], visible=True, maximized=True)),        # opened on purpose: stays open
+                               ('WindowItemCommand', dict(shown['chat'], visible=True)), ('LegacyModule', {'message': '0|x'})], pr.hidden_buttons())
+        assert [(f.get('visible'), f.get('maximized')) for n, f in out] == [(False, True), (True, shown['chat'].get('maximized')), (None, None)]
+        assert pr.window_item('quests')['visible'] is False
+        top = next(b for b in pr.generate('@arayuz')[1]['featureBars'] if b['featureBarType'] == 1)['featureBarItems']
+        assert {it['itemId'] for it in top if it['itemId'] in s['ids'] or it['visible']} == set(SET.TOP_ROW)
+        pet = pr.d.pop('pet', None)
+        for hide, left in ((s['ids'], {'user'}), ([i for i in s['ids'] if i != 'pet'], {'user'}), ([i for i in s['ids'] if i != 'log'], {'log'})):
+            SET.write(cfg, {'hidden_buttons': hide})                  # the client's menu needs one button in the top row
+            SET.configure(path=cfg)
+            assert {i for i in SET.TOP_ROW if items()[i]['visible']} == left, (left, hide)
+        if pet:
+            pr.d['pet'] = pet
+    finally:
+        SET.configure(path=False)
+        os.remove(cfg)
+    assert pr.window_item('quests')['visible'] == shown['quests']['visible']
+    assert PP.hide_buttons([('WindowItemCommand', {'itemId': 'quests', 'visible': True})], pr.hidden_buttons())[0][1]['visible'] is True
+
+
 def settings_tab(seed):
     """Settings window check (2026-12-08): in a new profile the Gameplay boxes go with the values the server applies, "Log into client
     automatically" is reflected in the login data (autoStartEnabled), "Show items not owned" shows ammunition that is not owned in grey."""
@@ -254,9 +297,10 @@ def main():
     os.remove(path)
     bar_layout(path, seed)
     settings_tab(seed)
+    hidden_buttons(path, seed)
     if os.path.exists(path + '.tmp'):
         os.remove(path + '.tmp')
-    print('OK: settings, key bindings, window (%s), the places of the UI bars, position and login language are kept' % win)
+    print('OK: settings, key bindings, window (%s), the places of the UI bars, hidden menu buttons, position and login language are kept' % win)
 
 
 if __name__ == '__main__':
