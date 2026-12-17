@@ -1,6 +1,7 @@
 """Auto Mode: combat support. Rockets and the rocket launcher (World.rocket and combat_items' launcher, as the AROL-X / RL-LB1 CPUs fire
 them), ship abilities (ship_ability.py, World.abilities), technologies (technology.py, World.tech), the config switch (Shop.switch_config,
 as game.py's "S|CFG|n" handler does it) and the P.E.T. (pet.py, World.pet)."""
+import time
 import combat_items as CIT
 import extras as EX
 import pet as PETM
@@ -165,7 +166,11 @@ class Combat:
         if pet is None:
             return None
         return dict(active=bool(pet.active), destroyed=bool(pet.d.get('destroyed')), gear=pet.d.get('gear'), fuel=pet.d.get('fuel', 0),
-                    relaunch=bool(getattr(pet, 'relaunch', False)), repair_cost=pet.repair_cost())
+                    relaunch=bool(getattr(pet, 'relaunch', False)), repair_cost=pet.repair_cost(),
+                    hp_pct=100.0 * pet.d.get('hp', 0) / max(1, pet.hp_max()), linked=bool(getattr(pet, 'link_end', 0)),
+                    link_ready=time.time() >= getattr(pet, 'ready', {}).get(PETM.HP_LINK, 0))
+
+    HP_LINK, COMBO_REPAIR, REPAIR_PET = PETM.HP_LINK, PETM.COMBO_REPAIR, PETM.REPAIR_PET
 
     def pet_launch(self, gear):
         pet = self.pet()

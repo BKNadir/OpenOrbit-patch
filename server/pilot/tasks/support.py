@@ -9,6 +9,7 @@ from .. import brain as B
 
 CHECK_SEC = 0.5
 CONFIG_SEC = 15.0             # at most one config switch every 15 s (the game's own wait is 5 s)
+REPAIR_FULL = 95             # fork: the P.E.T.'s repair gear stays on until its HP is back to this %
 PET_SEC = 2.0
 PET_FAIL_SEC = 10.0
 
@@ -76,6 +77,25 @@ def config(pilot, s, now):
         pilot.note('Shield low: switched to config {0}.', other)
 
 
+def low_hp_gear(act, c, st, ship_pct):
+    """The gear the moment asks for (fork, user request 2026-12-17), or None for the usual one:
+    the ship low (low_hp_pct): HP Link when it is ready (the P.E.T. takes the ship's damage; hp_link), else Combo Ship Repair, else the
+    panel's low_hp_gear; the P.E.T. itself low (repair_pct): its G-REP repair gear until it is back to REPAIR_FULL % (G-REP does not
+    work in a fight: game rule, forum 127074, so it is chosen once the ship is safe)."""
+    gears = act.pet_gears()
+    if ship_pct < c['low_hp_pct']:
+        if c.get('hp_link', True) and act.HP_LINK in gears and (st['linked'] or st['link_ready']):
+            return act.HP_LINK
+        if c.get('hp_link', True) and act.COMBO_REPAIR in gears:
+            return act.COMBO_REPAIR
+        if c['low_hp_gear'] in gears:
+            return c['low_hp_gear']
+    pct = c.get('repair_pct', 0)
+    if pct and act.REPAIR_PET in gears and (st['hp_pct'] < pct or (st['gear'] == act.REPAIR_PET and st['hp_pct'] < REPAIR_FULL)):
+        return act.REPAIR_PET
+    return None
+
+
 def pet(pilot, s, now):
     c, act = pilot.cfg['pet'], pilot.act
     if not c['enabled'] or now < pilot.pet_at:
@@ -105,6 +125,8 @@ def pet(pilot, s, now):
         else:
             pilot.pet_at = now + PET_FAIL_SEC
         return
-    want = c['low_hp_gear'] if c['low_hp_gear'] and B.hp_pct(s) < c['low_hp_pct'] else gear
+    want = low_hp_gear(act, c, st, B.hp_pct(s)) or gear
+    if st['linked'] and want != act.HP_LINK:
+        return                                  # HP Link runs its 20 s (another gear would end it early)
     if st['gear'] != want and not act.pet_gear(want):
         pilot.pet_at = now + PET_FAIL_SEC
