@@ -46,6 +46,9 @@ DEFAULTS = {                 # the pack's settings (panel/bots.py validates the 
     'foreign_map': True,    # can enter other companies' maps
     'chat_min': 6,            # most bot lines per minute in global/company chat
     'help_max': 3,        # most bots that come to one call for help
+    'map_call': True,       # fork: a map named by the player in global/company chat ("5-3 ...") draws bots there (chat_engine.map_call)
+    'map_call_friends': 4,  # fork: most bots on good terms with the player that come
+    'map_call_hunters': 3,  # fork: most bots on bad terms (other companies) that come to hunt the player
     'max_concrete': 40,        # most bots shown as ships on the player's map
     'bots_per_clan': 12,         # one bot clan per this many bots
     'rude_chat': 1,          # trash talk: 0 off, 1 mild, 2 harsh, 3 very harsh (no swearing and no real threats in any of them)

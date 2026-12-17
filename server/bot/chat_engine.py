@@ -32,6 +32,8 @@ TEAM_BOT_SEC = 90.0          # one pilot's callouts at most this often (behaviou
 TEAM_GAP_SEC = 12.0          # between two callouts of one side on one map
 TEAM_PER_MIN = 3             # callouts a minute of one side on one map (tools/chat_lab/callouts.py: ~2 a minute in a busy match)
 TEAM_SAME_SEC = 40.0         # the same call (kind and point) of one side is not repeated within this (someone already said it)
+MAP_CALL_SEC = 120.0         # fork: one player's map call draws bots at most this often
+MAP_CALL_REL = 0.25          # fork: relation from which a bot counts as a friend (+) or an enemy (-)
 LFG_SEC = 600.0              # 'tdm anyone?' at most once in this time per company and mode
 
 
@@ -184,6 +186,8 @@ class ChatEngine:
             return
         if g[0] == 'room':
             MOD.moderate(self, g[3].get('userId', ''), g[2], channel_name(g[1]), now, g[3].get('role') or 'chatter')
+            if channel_name(g[1]) in ('global', 'company'):
+                self.map_call(g[1], g[2], g[3], now)      # fork: "5-3 ..." draws friends and enemies to that map (the reply goes on below)
         from . import group_orders as GO
         if g[0] == 'room' and channel_name(g[1]) == 'group' and GO.handle(self, g, now):
             return                                       # a group order (follow, farm X on map Y, free), or the model is reading it
@@ -298,6 +302,50 @@ class ChatEngine:
                 if not required and not silent and not TALK.help_reply(self, b, name, H.name(m), channel, now):
                     self.speak(b, channel, SPC.template(b, 'going_to_help', map=H.name(m)), now=now)
         return incoming
+
+    def map_call(self, route, msg, who, now):
+        """A map named by the player in global or company chat ("5-3 anyone?", "on 5-3 now") draws bots there (fork, user request
+        2026-12-17): bots on good terms with the player (any company) come to them (assist goal), bots on bad terms from another company
+        come to hunt them (duel goal: it follows if the player changes map). Only bots that may enter the map at their level and have a
+        route; the closer the relation is to +1 / -1, the likelier. At most map_call_friends / map_call_hunters, one call per MAP_CALL_SEC.
+        -> (friends, hunters)."""
+        if not self.setting('map_call', True):
+            return [], []
+        name = who.get('userId', '')
+        if not name or name.lower() in self.name_index:
+            return [], []
+        m = SPC.MAP_RE.search(msg or '')
+        if not m:
+            return [], []
+        ids = {v.lower(): k for k, v in H.NAMES.items()}
+        mid = ids.get(('%s-%s' % (m.group(1), m.group(2))).lower())
+        if mid is None or int(mid) not in K.MAPS:
+            return [], []
+        calls = self.__dict__.setdefault('_map_calls', {})
+        if now - calls.get(name.lower(), 0) < MAP_CALL_SEC:
+            return [], []
+        calls[name.lower()] = now
+        fac = int(who.get('factionId') or 0)
+        busy = lambda b: b.target is not None and b.target.name in ('assist', 'duel', 'gate_run', 'mode_run', 'group')
+        friends, hunters = [], []
+        cands = [b for b in self.bots if b.online and b.dead_until <= now and not busy(b)
+                 and K.can_enter(mid, b.company, b.level) and K.route(b.game_map, mid, b.company, b.level)]
+        for b in sorted(cands, key=lambda b: -abs(b.memory.relation(name, now)) * b.r.uniform(0.7, 1.3)):
+            rel = b.memory.relation(name, now)
+            if rel >= MAP_CALL_REL and self.permission('assist') and len(friends) < self.setting('map_call_friends', 4):
+                if b.r.random() < 0.3 + 0.6 * rel + 0.2 * b.o('helpfulness') - 0.2 * b.mood['fatigue']:
+                    friends.append(b)
+                    B.force(b, 'assist', plan={'map': int(mid), 'name': name}, pay=1.2, duration=900, now=now)
+                    if b.r.random() < 0.5:
+                        self.speak(b, channel_name(route), SPC.template(b, 'going_to_help', map=H.name(mid)), now=now + b.r.uniform(3, 12))
+            elif (rel <= -MAP_CALL_REL and b.company != fac and self.permission('pvp') and self.permission('attack_player')
+                  and b.level >= self.setting('pvp_level', 6) and len(hunters) < self.setting('map_call_hunters', 3)):
+                if b.r.random() < 0.3 + 0.6 * -rel + 0.2 * b.o('aggression'):
+                    hunters.append(b)                    # no word in chat: it just turns up
+                    B.force(b, 'duel', plan={'map': int(mid), 'name': name}, pay=1.5, duration=900, now=now)
+        if friends or hunters:
+            self.log('bots: map call %s by %s: %d friends, %d hunters' % (H.name(mid), name, len(friends), len(hunters)))
+        return friends, hunters
 
     def open_call(self, kind, name, who, game_map, msg, listener, now):
         """A request addressed to no one ("shall we group", "anyone recruiting for a clan"): the bots that will reply. Group: social bots from the
