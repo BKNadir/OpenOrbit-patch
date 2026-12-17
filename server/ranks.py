@@ -178,9 +178,27 @@ def _build_company(company, now):
     import admin_mode as YM
     bots = {b.uid: b for b in _bots() or ()}
     out = [(TB.points(b), uid) for uid, b in bots.items() if b.company == company and b.saved]
+    online = []
     for uid, k in TP.all_().items():
-        if uid not in bots and int(k.profile.d['pilot'].get('factionId') or 0) == company and not YM.mi(profile=k.profile):
-            out.append((breakdown(k.profile, now)['rankPoints'], uid))
+        if uid not in bots:
+            online.append(k.profile)
+            if int(k.profile.d['pilot'].get('factionId') or 0) == company and not YM.mi(profile=k.profile):
+                out.append((breakdown(k.profile, now)['rankPoints'], uid))
+    # the other save slots of this computer count too, as in the Hall of Fame (user report 2026-12-17: MDLuffy 1st and Youpie 3rd in the
+    # ranking, but each save alone on the server took Chief General; only with both clients open did Youpie get the second rank)
+    taken = {uid for _, uid in out}
+    for i, x in enumerate(offline_saves(online)):
+        if int(x.d['pilot'].get('factionId') or 0) != company:
+            continue
+        uid = int(x.user_id or 0)
+        if not uid or uid in taken:
+            uid = -1 - i                      # a copied save sharing a pilot id (or none) is still a rival, never "the player's own entry"
+        try:
+            pts = breakdown(x, now)['rankPoints']
+        except (KeyError, TypeError, ValueError, AttributeError):
+            continue                          # a damaged save file never stops the ranking
+        taken.add(uid)
+        out.append((pts, uid))
     return out
 
 

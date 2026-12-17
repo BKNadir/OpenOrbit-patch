@@ -1058,6 +1058,7 @@ class Session:
                 return
             self.revive_on_login()
             RT.daily_rank(self.profile)                     # daily rank (ShipInitializationCommand.dailyRank)
+            RT.live_rank(self.profile)                      # the place among today's rivals (a rank saved while the other saves were not counted)
             self.shop.apply_stats()     # speed, HP, shield and cargo from today's values (the panel's ship speed, shield ... multipliers may have
             #                             changed since the last session: the save kept the old ones until the next change in the hangar)
             self.send(self.with_quests(login_batch('entry', profile=self.profile)), 'login bundle')
