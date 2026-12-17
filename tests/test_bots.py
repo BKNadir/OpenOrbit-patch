@@ -1250,8 +1250,9 @@ class DecisionTrialFindings(unittest.TestCase):
         b.k['gear'].pop('drone_design', None)                                         # 2026-12-17): this is about the choice after them
         b._candidates = None
         best = max(SHOP.candidates(b), key=lambda c: c[0])
-        with patch('bot.playstyle.impulse_chance', return_value=0.0):     # the deliberate choice, not a random impulse buy
-            got = SHOP.candidate(b)[0]
+        with patch('bot.playstyle.impulse_chance', return_value=0.0), \
+             patch('bot.builds.role_purchase', return_value=None), patch('bot.builds.upgrade_role_ship', return_value=None):
+            got = SHOP.candidate(b)[0]       # the deliberate choice, not a random impulse buy nor a second-build ship (skills level bots faster)
         self.assertIsNotNone(got)
         self.assertGreater(got[0], 0.5 * best[0])
 

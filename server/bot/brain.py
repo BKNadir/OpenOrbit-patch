@@ -226,6 +226,9 @@ def decision(bot, y, now=None):
         TECH.resupply(bot)                               # launcher rocket
         from . import particles as PT
         PT.resupply(bot)                                 # fork: slugs and GSP
+        from . import progression as PG
+        PG.invest_skills(bot)                            # fork: pilot skill tree
+        PG.invest_upgrades(bot)                          # fork: equipment upgrades (Assembly)
         from . import loot as LT, galaxy_gates as GT
         LT.assembly(bot)                                # Assembly: the most valuable recipe whose materials it has (key, item ...)
         GT.generator(bot)                                 # Galaxy Gate generator: a spin if it has energy (or uridium)

@@ -151,8 +151,12 @@ def values(gear, shield_share=0.6):
     hp = y['ship']['hp'] * (1 + set_bonus.get('hp', 0))               # Hercules set: +20% HP
     ehp = hp + shield * 2.5 * min(1.0, absorb + 0.2)         # the shield absorbs most of the damage and refills between targets
     speed = y['ship']['base_speed'] + sum(y['speed'])
-    return dict(dps=dps, hp=hp, shield=shield, absorb=absorb, ehp=ehp, speed=speed, power=power_score(dps, ehp),
-                laser=len(y['laser']), laser_slots=y['laser_slots'], gen=len(y['shield']) + len(y['speed']), gen_slot=y['gen_slot'])
+    d = dict(dps=dps, hp=hp, shield=shield, absorb=absorb, ehp=ehp, speed=speed, power=power_score(dps, ehp),
+             laser=len(y['laser']), laser_slots=y['laser_slots'], gen=len(y['shield']) + len(y['speed']), gen_slot=y['gen_slot'])
+    if gear.get('skills') or gear.get('upgrade'):
+        from . import progression as PG
+        d = PG.apply(gear, d, COMBAT['laser_hit_chance'])     # fork: pilot skills and equipment upgrades (progression.py)
+    return d
 
 
 def power_score(dps, ehp):
