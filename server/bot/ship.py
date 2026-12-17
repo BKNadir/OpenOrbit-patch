@@ -804,6 +804,8 @@ def fire(w, n, now):
     n.chase, n.attack_until = target, now + WD.ITEMS['out_of_combat_sec']        # its DMZ is void while it fights (fighting, _chasing)
     rocket(w, n, target, m, o, now)
     salvo(w, n, target, m, o, now)
+    from . import particles as PT
+    PT.fire(w, n, target, m, o, now)                       # fork: particle cannon and drive, like a player (particles.py)
     from . import active_items as AC, weapons as WP
     AC.decloak(w, n)                                       # a cloaked bot that fires becomes visible
     if m is not None and m.bot is None:
@@ -896,7 +898,7 @@ def player_near(w, m, now, reach=1500):
     return math.hypot(hx - mx, hy - my) <= reach
 
 
-def hit_npc(w, n, m, dmg, now, atype, once=(), shield=False, ammo=None, hull=False):
+def hit_npc(w, n, m, dmg, now, atype, once=(), shield=False, ammo=None, hull=False, cannon=0):
     """The bot's laser (atype 1) or rocket (0) on an alien: the shield absorbs, then the hull; if it dies npc_kill, otherwise the alien turns on the bot.
     shield: shield only (Chain Impulse). The alien's mechanics are as in the player's hit (world.hit_npc): invulnerability while its helpers are alive,
     only specific ammo, damage reduction, a cloaked commando becoming visible, summoning when hit (the helpers spawn around the bot and
@@ -917,6 +919,9 @@ def hit_npc(w, n, m, dmg, now, atype, once=(), shield=False, ammo=None, hull=Fal
     w.npc_summon(m, now, hitter=n)
     if m.effect.d and not hull:
         dmg = int(dmg * (1 + m.effect.damage_bonus(now)))   # Target Marker on the alien (the player's or a bot's)
+    if m.__dict__.get('corrosion'):
+        from . import particles as PT
+        dmg = int(dmg * (1 + PT.corrosion(m, now)))         # fork: a bot's Nidhogg corrosion on this alien
     absorb = 1.0 if shield else 0.0 if hull else m.d.get('shield_absorb', WD.COMBAT['npc_shield_absorb'])
     to_shield = min(int(m.shield), int(round(dmg * absorb)))
     m.shield -= to_shield
@@ -936,7 +941,7 @@ def hit_npc(w, n, m, dmg, now, atype, once=(), shield=False, ammo=None, hull=Fal
     if getattr(m, 'company_damage', None):
         m.company_damage(n.bot.company, dmg)                       # the Spaceball: the damage of its company (spaceball.py)                            # on a group alien the reward is split by damage (tag_sharers)
     hit = ('AttackHitCommand', dict(attackType=WD.attack_type(atype), attackerId=n.id, victimId=m.id, victimHitpoints=int(m.hp),
-                                    victimShield=int(m.shield), victimNanoHull=0, damage=dmg, skilled=False, strike=False, cannonType=0))
+                                    victimShield=int(m.shield), victimNanoHull=0, damage=dmg, skilled=False, strike=False, cannonType=cannon))
     msgs = list(once) + [hit] + ([w.selection(m)] if w.target == m.id and m.hp > 0 else [])
     _broadcast(w, msgs, n.id, m.id)
     if m.hp <= 0:
@@ -1497,7 +1502,8 @@ def drop_mine(w, n, x, y, now):
         return False
     if not WP.spend(b, m, 1):
         return False
-    n.mine_ready = now + WP.MINE_COOLDOWN
+    from . import extras as EX
+    n.mine_ready = now + WP.MINE_COOLDOWN * EX.mine_cooldown(b)      # fork: MIN-T01 / MIN-T02
     w.items.alien_mine(m, x, y, n.id, now)
     b.ist('mine')
     return True

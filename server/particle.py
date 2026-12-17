@@ -507,6 +507,9 @@ class Shot:
         crit = random.random() < C['crit'] + a.get('cannon_strike_' + e, 0) / 100.0
         if crit:
             dmg *= 1 + C['crit_damage'] + a.get('cannon_strike_damage_' + e, 0) / 100.0
+        if getattr(n, 'bot', None) is not None:              # fork: a bot ship's breakers of that element (bot/particles.py)
+            from bot import particles as BPT
+            dmg = BPT.reduce(dmg, BPT.defense(n.bot, e), BPT.DEFENSE_HALF)
         dmg = int(dmg)
         nx, ny = n.mover.pos(now)
         w.hit_npc(n.id, dmg, CANNON_ATTACK, strike=crit, cannon=row['cannonType'])
@@ -647,7 +650,11 @@ class Shot:
             if z.get('slow'):                                          # Stagnation: slow while in the field (ends 1.2 s after leaving)
                 self.w.npc_effect(m, 'slow', 1.2, z['slow'], source='resonator')
             if random.random() < DR['hit']:
-                self.w.hit_npc(m.id, int(z['damage']), DRIVE_ATTACK)
+                d = z['damage']
+                if getattr(m, 'bot', None) is not None:          # fork: a bot ship's lenses (bot/particles.py)
+                    from bot import particles as BPT
+                    d = BPT.reduce(d, BPT.lens_defense(m.bot), BPT.LENS_HALF)
+                self.w.hit_npc(m.id, int(d), DRIVE_ATTACK)
 
     @staticmethod
     def zone_end(z):

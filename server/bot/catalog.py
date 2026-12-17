@@ -143,6 +143,9 @@ def values(gear, shield_share=0.6):
     drone_slots = sum(ITEMS['drones'].get(d, {}).get('slot', 1) * n for d, n in gear.get('drone', {}).items())
     damage *= 1 + set_bonus.get('drone_laser', 0) * min(1.0, drone_slots / max(1, len(y['laser'])))        # Havoc: only to the drone lasers
     dps = damage / LASER_INTERVAL
+    if gear.get('particle'):
+        from . import particles as PT
+        dps += PT.dps(gear)                                   # fork: particle cannon and drive (particles.py)
     shield = sum(k for k, _ in y['shield'])
     absorb = (sum(k * e for k, e in y['shield']) / shield) if shield else 0.0
     hp = y['ship']['hp'] * (1 + set_bonus.get('hp', 0))               # Hercules set: +20% HP

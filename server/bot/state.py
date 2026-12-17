@@ -233,6 +233,9 @@ class Bot:
             e['drone'][loot] = e['drone'].get(loot, 0) + n
         elif loot in K.ITEMS['combat_items']['launcher']['kinds']:
             e['launcher'] = loot                       # rocket launcher (technology.py)
+        elif loot.startswith(('equipment_weapon_cannon_', 'equipment_cannon_shield_', 'equipment_weapon_drive_', 'equipment_lens_')):
+            from . import particles as PT
+            return PT.equip(self, loot)                   # fork: particle cannon, breaker, drive, lens (particles.py)
         elif loot in K.ITEMS['extras'] or loot in K.ITEMS['repair_robots']:
             from . import extras as EX
             EX.equip(self, loot)                          # CPU and repair robot to the extra slot (extras.py)

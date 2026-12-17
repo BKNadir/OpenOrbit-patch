@@ -255,6 +255,8 @@ def _candidates(bot):
     out += EX.candidates(bot)                               # CPUs and repair robots (benefit as a power share)
     from .. import technology as TECH
     out += TECH.candidates(bot)                               # rocket launcher
+    from .. import particles as PT
+    out += PT.candidates(bot)                                 # fork: particle cannons, breakers, drives, lenses
     return out
 
 

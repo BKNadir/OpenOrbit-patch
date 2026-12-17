@@ -208,11 +208,13 @@ def resupply(bot):
     then rockets and special ammo (by money and thrift) -> what was bought."""
     if not bot.permission.get('shop', True):
         return {}
+    from . import extras as EX
+    claimed_cpu = EX.auto_pickup(bot)                # fork: ALB-X / RB-X buy a batch on their own
     s = stock(bot)
     from . import playstyle as PL
     t = PL.thrift(bot)
     hourly = hourly_ammo(bot)
-    claimed = {}
+    claimed = dict(claimed_cpu)
 
     def buy(loot, count, pay):
         f = price(loot)
