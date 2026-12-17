@@ -143,13 +143,32 @@ def replaces_flax(drones, loot):
 
 
 def flax_exchange(bot, candidates, currency):
-    """The Iris that replaces one of the pilot's Flax drones, once it can afford it (user request 2026-12-02: pilots kept their Flax and
-    spent on other things first even with all the drone slots full and the uridium of an Iris in hand). None: no Flax, a free drone slot
-    (the Iris is bought alongside, by the normal candidates) or not enough uridium after the pilot's reserve."""
+    """The drone to buy first, once it can afford it after its reserve (user requests 2026-12-02 and 2026-12-17: an Iris replaces the Flax
+    as soon as possible, Apis and Zeus are bought once there is the money): an Iris while the pilot still flies a Flax (into a free slot, or
+    in place of a Flax when the 8 are full), then the Apis, then the Zeus. Only a drone that adds power (the candidates' gain is
+    positive). None: nothing of that to buy now."""
     drones = bot.k['gear'].get('drone') or {}
-    if not replaces_flax(drones, 'drone_iris'):
-        return None
-    return next((c for c in candidates if c[3] == 'drone_iris' and c[1] == 'U' and currency['U'] >= c[2]), None)
+    order = (['drone_iris'] if drones.get('drone_flax', 0) > 0 else []) + ['drone_apis', 'drone_zeus']
+    for loot in order:
+        have = bot.k['uridium'] if loot == 'drone_iris' else currency['U']      # the Iris: the general reserve does not hold it back
+        c = next((c for c in candidates if c[3] == loot and c[1] == 'U' and have >= c[2]), None)
+        if c is not None:
+            return c
+    return None
+
+
+def keep_set(e, y, bot=None):
+    """The new drone carries the set design the others share (appearance.drone_shopping buys it right after the drone): without it the
+    Havoc/Hercules set bonus counted as lost and a drone looked like a loss of power, so a bot with 5 Hercules drones never bought another
+    one and never swapped its Flax for Iris (state of 2026-12-17: 302 bots with 500,000 U or more still flew Flax, user report)."""
+    if not K.drone_set(e):
+        return
+    t = list(((e.get('drone_design') or {}).get('design') or []))
+    f = K.price(t[0])
+    if bot is not None and f and bot.k[{'C': 'credits', 'U': 'uridium'}[f[0]]] < 2 * f[1]:
+        return                                            # the design could not be paid for: the set would be lost (no step back)
+    n = sum(y['drone'].values())
+    y['drone_design'] = dict(e.get('drone_design') or {}, design=(t + [t[0]] * n)[:n])
 
 
 def _candidates(bot):
@@ -177,10 +196,14 @@ def _candidates(bot):
             if replaces_flax(e['drone'], loot):
                 y['drone']['drone_flax'] -= 1
             y[group][loot] = y[group].get(loot, 0) + 1
+            if group == 'drone':
+                keep_set(e, y, bot)
         if filler:                                        # the drone's empty slots get filled by the laser to be bought later
             y['laser'][filler[0]] = y['laser'].get(filler[0], 0) + filler[1]
         new_values = K.values(y, shield_share)
         power = new_values['power'] - base
+        if new_values['power'] < base and not (force and bot.k.get('savings') == loot):
+            return                                        # never a step back (user request 2026-12-17): only a clan order / saving goal may
         if loot.startswith('ship_'):                     # taste: the power as the bot weighs it on the ship it likes (not everyone converges on one ship);
             # lean: aliens are hunted for income, the kill speed decides it and HP beyond survival adds little: a ship that trades damage for
             # HP (Citadel: 7 lasers, 650,000 HP) counts a little less, one that trades HP for damage a little more
@@ -208,7 +231,11 @@ def _candidates(bot):
     backup = sum(n for loot, n in e.get('laser', {}).items()
                  if loot in K.ITEMS['lasers'] and not K.ITEMS['lasers'][loot].get('pet_only')) - len(slot['laser'])
     best = max((l for l in e.get('laser', {}) if l in lasers), key=lasers.get, default=None)
+    iris_ok = K.price('drone_iris', e.get('drone', {}).get('drone_iris', 0))
+    iris_ok = bool(iris_ok) and bot.k['uridium'] >= iris_ok[1]
     for loot, d in K.ITEMS['drones'].items():
+        if loot == 'drone_flax' and iris_ok:
+            continue                                      # no new Flax when an Iris can be had (it would be swapped right away)
         n = e.get('drone', {}).get(loot, 0)
         replacing = replaces_flax(e['drone'], loot)
         if (K.drone_room(e['drone'], loot) or replacing) and K.price(loot, n):
@@ -265,7 +292,7 @@ def candidate(bot):
     t = PL.thrift(bot)                                     # frugality shifted by the spending style (saver, spender, impulsive)
     wished = None if bot.k.get('savings') else wish(bot)
     exchange = None if bot.k.get('savings') else flax_exchange(bot, all_candidates, currency)
-    if exchange is not None:              # Flax -> Iris: done as soon as it is affordable, ahead of the ship wish and the other purchases
+    if exchange is not None:              # Flax -> Iris, Apis, Zeus: as soon as it is affordable, ahead of the ship wish and the other purchases
         return exchange, wished
     target = next((c for c in all_candidates if c[3] == (bot.k.get('savings') or wished)), None)
     if target is not None:                       # its own chosen saving goal (the agent's save-up tool) or its ship wish: it buys only that
