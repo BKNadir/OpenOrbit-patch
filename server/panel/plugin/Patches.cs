@@ -91,6 +91,7 @@ public class Plugin : BasePlugin
             MemoryGuard.Setup(Config);
             AddComponent<MemoryGuard>();
         });
+        Apply("memory cleanup on map change", () => MemoryGuard.Apply(h));
         Apply("frame watch", () =>
         {
             FrameWatch.Log = Log;

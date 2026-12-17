@@ -11,12 +11,20 @@
 //   - past PressureMB only while the game window does not have the focus (a client in the background, minimized), at most every 10 minutes,
 //     and again only after the address space grew by GrowthMB since the last one;
 //   - past WarnMB (close to the limit, a crash is worse than a freeze) also with the focus, at most every 10 minutes.
+//   - after a map change (fork, user report 2026-12-17): the crashed session's log showed Unity's reserved memory climbing with every jump
+//     (1-8 -> 3-8 -> BL-3 -> BL-1 -> 1-8 every ~40 s in auto mode: reserved 948 -> 1473 MB in four minutes) and never coming back, while the
+//     used memory went down again after a cleanup. The old map's assets were still loaded when the next map's came in, so the allocator
+//     reserved new space each time. Freeing them right after the new map is loaded (NetConnectionHelper.DispatchSpaceMapLoaded, the client's
+//     "map loaded" event) lets the next map reuse the space; the freeze falls in the jump's own pause.
 // Every cleanup logs the memory before and after, so the log also shows whether it helps. Settings: BepInEx/config/openorbit.patch.cfg [Memory].
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Reflection;
 using BepInEx;
 using BepInEx.Configuration;
+using DarkOrbit;
+using HarmonyLib;
 using UnityEngine;
 using UnityEngine.Profiling;
 
@@ -27,8 +35,9 @@ public class MemoryGuard : MonoBehaviour
     public MemoryGuard(IntPtr p) : base(p) { }
 
     internal static BepInEx.Logging.ManualLogSource Log;
-    internal static ConfigEntry<bool> Enabled, Cleanup;
-    internal static ConfigEntry<int> LogSeconds, TimerMinutes, PressureMB, GrowthMB, WarnMB;
+    internal static ConfigEntry<bool> Enabled, Cleanup, MapCleanup;
+    internal static ConfigEntry<int> LogSeconds, TimerMinutes, PressureMB, GrowthMB, WarnMB, MapFromMB, MapGapSeconds;
+    const float MapDelaySeconds = 1f;   // after "map loaded": the old map's objects are destroyed at the end of that frame
     const float GapSeconds = 600f;      // at least this long between two cleanups
 
     static string file;
@@ -36,6 +45,7 @@ public class MemoryGuard : MonoBehaviour
     static long lastCleanupMB;          // the address space at the last cleanup (0: none yet)
     static bool started, stopped;      // stopped: after an error, for this session only (the config file is left as it is)
     static long peak;
+    static float mapCleanAt = -1f, lastMapCleanup = -1000f;
 
     internal static void Setup(ConfigFile c)
     {
@@ -50,6 +60,28 @@ public class MemoryGuard : MonoBehaviour
         GrowthMB = c.Bind("Memory", "GrowthMB", 256, "Past PressureMB, clean up again only after the address space grew this many MB since the last cleanup.");
         WarnMB = c.Bind("Memory", "WarnMB", 3400, "Log a warning when the process's address space (virtual size) passes this many MB (the 32-bit client has "
             + "about 4096 MB); past it the cleanup runs even while you play (at most every 10 minutes).");
+        MapCleanup = c.Bind("Memory", "MapCleanup", true, "Free the previous map's assets right after a map change (the moment of the jump), so Unity "
+            + "reuses that memory for the next map instead of reserving more.");
+        MapFromMB = c.Bind("Memory", "MapFromMB", 1800, "Clean up after a map change only once the address space (virtual size) is past this many MB.");
+        MapGapSeconds = c.Bind("Memory", "MapGapSeconds", 30, "At least this many seconds between two cleanups after a map change.");
+    }
+
+    // NetConnectionHelper.DispatchSpaceMapLoaded (static, no arguments): the client tells its systems that the new map is loaded.
+    internal static void Apply(Harmony h)
+    {
+        MethodBase target = AccessTools.Method(typeof(NetConnectionHelper), nameof(NetConnectionHelper.DispatchSpaceMapLoaded));
+        Plugin.Find(target);
+        h.Patch(target, postfix: new HarmonyMethod(typeof(MemoryGuard), nameof(MapLoaded)));
+    }
+
+    static void MapLoaded()
+    {
+        try
+        {
+            if (Enabled.Value && Cleanup.Value && MapCleanup.Value && !stopped)
+                mapCleanAt = Time.realtimeSinceStartup + MapDelaySeconds;
+        }
+        catch { }
     }
 
     void Update()
@@ -59,6 +91,19 @@ public class MemoryGuard : MonoBehaviour
         float now = Time.realtimeSinceStartup;
         try
         {
+            if (mapCleanAt >= 0f && now >= mapCleanAt)
+            {
+                mapCleanAt = -1f;
+                if (now - lastMapCleanup >= Math.Max(0, MapGapSeconds.Value))
+                {
+                    long v = Virtual();
+                    if (v >= MapFromMB.Value)
+                    {
+                        lastMapCleanup = now;
+                        Clean(now, v, "map change");
+                    }
+                }
+            }
             if (!started)
             {
                 started = true;
