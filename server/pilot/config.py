@@ -217,9 +217,12 @@ BLOCKS = {
         'low_hp_pct': ('int', 30, 0, 100),
         'repair': ('bool', True),
         'repair_max': ('int', 10000, 0, 10 ** 7),  # uridium per repair
-        'hp_link': ('bool', True),                 # fork: the ship low: HP Link when ready, else Combo Ship Repair (before low_hp_gear)
-        'ship_repair_pct': ('int', 0, 0, 100),     # fork: the ship under this %: the P.E.T.'s Combo Ship Repair until 95 % (0: off)
-        'repair_pct': ('int', 30, 0, 100),         # fork: the P.E.T.'s own HP under this %: its repair gear (G-REP) until 95 % (0: off)
+        'hp_link': ('bool', True),                 # fork: the ship under hp_link_pct: HP Link when it is ready (the P.E.T. takes the ship's damage)
+        'hp_link_pct': ('int', 35, 0, 100),
+        'ship_repair': ('bool', False),            # fork: the ship under ship_repair_pct: the P.E.T.'s Combo Ship Repair until 95 %
+        'ship_repair_pct': ('int', 60, 0, 100),
+        'pet_repair': ('bool', True),              # fork: the P.E.T. under repair_pct of its own HP: its repair gear (G-REP) until 95 %
+        'repair_pct': ('int', 30, 0, 100),
         'collect': ('bool', False),                # fork: the P.E.T. works as the automatic box collector (its gear) instead of 'gear'
         'collect_cargo': ('bool', True),           # fork: the collector takes cargo boxes too
         'collect_speed': ('int', 10, 1, 20),       # fork: the collector flies to the boxes at this many times the ship's speed

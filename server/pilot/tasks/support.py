@@ -78,23 +78,24 @@ def config(pilot, s, now):
 
 
 def low_hp_gear(act, c, st, ship_pct):
-    """The gear the moment asks for (fork, user request 2026-12-17), or None for the usual one:
-    the ship low (low_hp_pct): HP Link when it is ready (the P.E.T. takes the ship's damage; hp_link), else Combo Ship Repair, else the
-    panel's low_hp_gear; the ship under ship_repair_pct: Combo Ship Repair until REPAIR_FULL %; the P.E.T. itself low (repair_pct): its G-REP repair gear until it is back to REPAIR_FULL % (G-REP does not
-    work in a fight: game rule, forum 127074, so it is chosen once the ship is safe)."""
+    """The gear the moment asks for (fork, user requests 2026-12-17), or None for the usual one, in this order:
+      HP Link        (hp_link)      the ship under hp_link_pct and HP Link ready (or running): the P.E.T. takes the ship's damage for 20 s;
+      ship repair    (ship_repair)  the ship under ship_repair_pct: Combo Ship Repair (the P.E.T. heals the ship) until REPAIR_FULL %;
+      low HP gear    (low_hp_gear)  the ship under low_hp_pct: the gear chosen in the panel (any gear);
+      P.E.T. repair  (pet_repair)   the P.E.T. under repair_pct of its own HP: its repair gear (G-REP) until REPAIR_FULL % (G-REP does not
+                                    work in a fight: game rule, forum 127074)."""
     gears = act.pet_gears()
-    if ship_pct < c['low_hp_pct']:
-        if c.get('hp_link', True) and act.HP_LINK in gears and (st['linked'] or st['link_ready']):
-            return act.HP_LINK
-        if c.get('hp_link', True) and act.COMBO_REPAIR in gears:
-            return act.COMBO_REPAIR
-        if c['low_hp_gear'] in gears:
-            return c['low_hp_gear']
+    if c.get('hp_link') and act.HP_LINK in gears and (st['linked'] or (ship_pct < c.get('hp_link_pct', 0) and st['link_ready'])):
+        return act.HP_LINK
     sr = c.get('ship_repair_pct', 0)
-    if sr and act.COMBO_REPAIR in gears and (ship_pct < sr or (st['gear'] == act.COMBO_REPAIR and ship_pct < max(sr, REPAIR_FULL))):
-        return act.COMBO_REPAIR                 # the P.E.T. repairs the ship (Combo Ship Repair) until it is back to REPAIR_FULL %
+    if (c.get('ship_repair') and sr and act.COMBO_REPAIR in gears
+            and (ship_pct < sr or (st['gear'] == act.COMBO_REPAIR and ship_pct < max(sr, REPAIR_FULL)))):
+        return act.COMBO_REPAIR
+    if c['low_hp_gear'] and ship_pct < c['low_hp_pct'] and c['low_hp_gear'] in gears:
+        return c['low_hp_gear']
     pct = c.get('repair_pct', 0)
-    if pct and act.REPAIR_PET in gears and (st['hp_pct'] < pct or (st['gear'] == act.REPAIR_PET and st['hp_pct'] < REPAIR_FULL)):
+    if (c.get('pet_repair', True) and pct and act.REPAIR_PET in gears
+            and (st['hp_pct'] < pct or (st['gear'] == act.REPAIR_PET and st['hp_pct'] < REPAIR_FULL))):
         return act.REPAIR_PET
     return None
 

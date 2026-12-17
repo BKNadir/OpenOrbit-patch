@@ -1346,7 +1346,7 @@ class Pet:
             self.fuel_sent, self.next_fuel_msg = int(d['fuel']), now + 10      # the fuel gauge at most every 10 s
             msgs.append(self.fuel_msg())
         g = d.get('gear')
-        if g == REPAIR_PET and d['hp'] < self.hp_max() and not self.in_fight(now):     # forum 127074: does not work in combat
+        if g == REPAIR_PET and d['hp'] < self.hp_max() and (not self.in_fight(now) or SET.get('pet_repair_in_fight')):     # forum 127074: not in combat (fork: unless set)
             with self.p.lock:
                 d['hp'] = min(self.hp_max(), d['hp'] + self.gear(REPAIR_PET).get('hp_sec', 0))
                 self.p.dirty = True

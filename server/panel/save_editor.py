@@ -409,9 +409,10 @@ def op_unstable_all_ships(pr, m, o):
             if rec is not None and rec.get('ships') != ships:
                 rec['ships'] = list(ships)
                 done += 1
+    if not done and any(GM.unstable(l) for l in pr.d['items'].values()):
+        raise ValueError('Every unstable module already fits every ship.')
     if not done:
-        raise ValueError('Every unstable module already fits every ship.' if any(GM.unstable(l) for l in pr.d['items'].values())
-                         else 'This save has no unstable module.')
+        raise ValueError('This save has no unstable module.')
     NOTES.append({'kind': 'unstable_all_ships', 'done': done})
     pr.dirty = True
 

@@ -92,6 +92,8 @@ def dynamic_strings():
     out |= {e['name'] for e in CAL.EVENTS.values() if e.get('name') in TR}           # names of events that had Turkish names (now English)
     out |= set(SM.KIND_NAMES.values()) | set(PR.PORT_NAMES.values()) | {'Web', EN['Oyun']}
     out |= {EN[x] for x in ('Silmek', 'Düzenlemek', 'Geri yüklemek', 'Bu işlem')}   # saves.guard
+    import loot
+    out |= {b['name'] for b in loot.BOXES.values()}                                   # pilot.js: the booty box types (T(b.name))
     return out
 
 

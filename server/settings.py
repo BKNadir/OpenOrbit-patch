@@ -238,6 +238,8 @@ SCHEMA = [
     _b('infinite_cargo', 'Infinite cargo', 'economy', 'Cargo never fills up: every box and ore can always be collected without a "cargo full" warning.'),
     _b('infinite_pet_range', 'Infinite P.E.T. locator range', 'economy', "The P.E.T.'s enemy and resource locator gears point to the nearest target on the map with no range "
                                                                          "limit."),
+    _b('pet_repair_in_fight', 'P.E.T. repairs in a fight', 'economy', "The P.E.T.'s repair gear also repairs it during a fight (in the game it "
+                                                                       "waits until the fight is over)."),
     _c('pet_range', 'P.E.T. range', 'economy', 'Ranges of the P.E.T.: auto-loot and auto-resource collection, locators, markers, mines, Heat Release, Sacrificial '
                                               'Flame, and how far it engages in combat. x1.5: 50% farther; x100: the whole map. Its laser follows the weapon '
                                               'range.', lo=1.0, hi=100.0, step=1.0, limit=100.0),
