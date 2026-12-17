@@ -25,7 +25,7 @@ class FakeBot:
         FakeBot._uid += 1
         self.uid = FakeBot._uid
         self.name = 'pilot%d' % self.uid
-        self.level, self.company, self.online, self.dead_until, self.game_map = level, 1, True, 0, 1
+        self.level, self.company, self.online, self.dead_until, self.game_map, self.target = level, 1, True, 0, 1, None
         self.permission = {}
         self.r = random.Random(self.uid)
         self.memory = NS(relation=lambda name, now=None: 0.0)
@@ -64,30 +64,47 @@ class BuildTest(unittest.TestCase):
         self.assertGreater(BD.worth(b, 'ship_spectrum', grouped=True) / raw('ship_spectrum'), BD.worth(b, 'ship_goliath', grouped=True) / raw('ship_goliath'))
         self.assertGreater(BD.worth(b, 'ship_citadel', grouped=True), BD.worth(b, 'ship_citadel'))
 
-    def test_group_gets_tanks_engineer_healer_then_damage(self):
-        tanks = [FakeBot('ship_goliath') for _ in range(2)]
-        tanks[0].k['hangar'] = ['ship_goliath', 'ship_citadel']
-        tanks[1].k['hangar'] = ['ship_goliath', 'ship_c-elite']
-        engineer = FakeBot('ship_goliath')
-        engineer.k['hangar'] = ['ship_goliath', 'ship_aegis']
-        healer = FakeBot('ship_solace')
-        dps = FakeBot('ship_aegis')
-        dps.k['hangar'] = ['ship_aegis', 'ship_spectrum']
-        bots = tanks + [engineer, healer, dps]
-        y = NS(bots=bots)
-        g = NS(members=[b.uid for b in bots])
-        out = BD.assign(y, g)
-        self.assertEqual(sorted(r for r, _ in out.values()), ['dps', 'engineer', 'healer', 'tank', 'tank'])
-        self.assertEqual(engineer.k['gear']['ship'], 'ship_aegis')
-        self.assertEqual(tanks[1].k['gear']['ship'], 'ship_c-elite')
-        self.assertEqual(healer.k['gear']['ship'], 'ship_solace')
-        self.assertEqual(out[dps.uid][0], 'dps')
-        self.assertEqual(BD.missing(y, g), [])
+    def team(self, *hangars):
+        bots = []
+        for h in hangars:
+            b = FakeBot(h[0])
+            b.k['hangar'] = list(h)
+            bots.append(b)
+        return bots, NS(bots=bots), NS(members=[b.uid for b in bots])
+
+    def test_rampart_profile_for_bosses(self):
+        """Boss team: tank, heal right behind it, engineer, second tank, marker, then the boss killers."""
+        bots, y, g = self.team(('ship_goliath', 'ship_citadel'), ('ship_goliath', 'ship_c-elite'), ('ship_goliath', 'ship_aegis'),
+                               ('ship_solace',), ('ship_goliath', 'ship_spearhead'), ('ship_goliath', 'ship_venom'))
+        out = BD.assign(y, g, 'rampart')
+        roles = {b.k['gear']['ship']: out[b.uid][0] for b in bots}
+        self.assertEqual(roles, {'ship_c-elite': 'tank', 'ship_citadel': 'tank', 'ship_aegis': 'engineer', 'ship_solace': 'healer',
+                                 'ship_spearhead': 'marker', 'ship_venom': 'boss'})
+        self.assertEqual(BD.missing(y, g, 'rampart'), ['boss', 'boss'])
+
+    def test_combo_slots_wait_for_enough_members(self):
+        """A marker only pays with several guns on the target: in a pair the Spearhead owner deals damage instead."""
+        bots, y, g = self.team(('ship_goliath', 'ship_citadel'), ('ship_goliath', 'ship_spearhead'))
+        out = BD.plan(y, g, 'rampart')
+        self.assertEqual(sorted(r for r, _ in out.values()), ['dps', 'tank'])
+
+    def test_shield_breakers_only_in_pvp(self):
+        bots, y, g = self.team(('ship_goliath', 'ship_citadel'), ('ship_solace',), ('ship_goliath', 'ship_diminisher'))
+        self.assertEqual(BD.plan(y, g, 'assault')[bots[2].uid][0], 'shieldbreak')
+        self.assertEqual(BD.plan(y, g, 'sweep')[bots[2].uid][0], 'dps')
+
+    def test_profile_follows_the_activity(self):
+        bots, y, g = self.team(('ship_goliath',), ('ship_goliath',))
+        self.assertEqual(BD.profile_for(y, g), 'sweep')
+        bots[0].target = NS(name='pvp')
+        self.assertEqual(BD.profile_for(y, g), 'assault')
 
     def test_role_ship_bought_into_the_hangar_when_comfortable(self):
         b = FakeBot('ship_goliath', uridium=1_000_000, traits={'helpfulness': 0.9})
         c = BD.role_purchase(b, {'U': b.k['uridium'], 'C': 0})
         self.assertEqual(c[3], 'ship_solace')
+        m = FakeBot('ship_goliath', uridium=1_000_000, traits={'helpfulness': 0.3, 'risk': 0.6, 'aggression': 0.3, 'ambition': 0.3})
+        self.assertEqual(BD.role_purchase(m, {'U': m.k['uridium'], 'C': 0})[3], 'ship_spearhead')       # the cheapest marker sold
         poor = FakeBot('ship_goliath', uridium=300_000, traits={'helpfulness': 0.9})
         self.assertIsNone(BD.role_purchase(poor, {'U': poor.k['uridium'], 'C': 0}))       # 250,000 U x ROLE_BUY_KEEP not reached
 
