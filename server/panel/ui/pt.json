@@ -585,6 +585,7 @@
 "Confidence": "Confiança",
 "Config changed.": "Config trocada.",
 "Config {0}": "Config {0}",
+"Config in use": "Configuração em uso",
 "Configuration and P.E.T.": "Configuração e P.E.T.",
 "Connected guests are dropped from the game; their saves stay on their own computers in their latest state.": "Os convidados conectados saem do jogo; os saves deles ficam nos próprios computadores no estado mais recente.",
 "Connected to Discord": "Conectado ao Discord",
@@ -3661,6 +3662,7 @@
 "Escape when destroyed within (s)": "Fugir se destruído em menos de (s)",
 "On this map": "Neste mapa",
 "Other aliens": "Outros alienígenas",
+"Other changes": "Outras alterações",
 "X-1 to X-4 maps": "Mapas X-1 a X-4",
 "X-5 to X-8 maps": "Mapas X-5 a X-8",
 "Uber map": "Mapa Uber",
@@ -3702,5 +3704,16 @@
 "Empty: as long as the calendar says": "Vazio: o tempo que o calendário indicar",
 "Back to the calendar ({0} days)": "Voltar ao calendário ({0} dias)",
 "Back to the calendar": "Voltar ao calendário",
-"Some of its aliens and boxes have their own dates: they may not appear on the added days.": "Alguns de seus aliens e caixas têm datas próprias: podem não aparecer nos dias adicionados."
+"Some of its aliens and boxes have their own dates: they may not appear on the added days.": "Alguns de seus aliens e caixas têm datas próprias: podem não aparecer nos dias adicionados.",
+"3D view": "Vista 3D",
+"With design": "Com design",
+"Without design": "Sem design",
+"Drag to turn, scroll to zoom.": "Arraste para girar, role para ampliar.",
+"Drag to turn": "Arraste para girar",
+"The game client has no 3D model for this ship.": "O cliente do jogo não tem modelo 3D para esta nave.",
+"This window can't show 3D graphics (WebGL 2 is off).": "Esta janela não consegue mostrar gráficos 3D (WebGL 2 está desligado).",
+"The 3D models are not prepared yet. Close the game and press \"Prepare the game images\" on the Play page.": "Os modelos 3D ainda não foram preparados. Feche o jogo e clique em \"Preparar as imagens do jogo\" na página Jogar.",
+"3D ship models": "Modelos 3D das naves",
+"Reading the 3D ship models": "Lendo os modelos 3D das naves",
+"The images are ready, but the ships' 3D models could not be read from the client: the panel shows the 2D pictures.": "As imagens estão prontas, mas os modelos 3D das naves não puderam ser lidos do cliente: o painel mostra as imagens 2D."
 }

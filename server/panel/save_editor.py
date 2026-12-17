@@ -638,9 +638,32 @@ def _layout(d):
     return out
 
 
+def _other(a, b):
+    """Changes without a value to show: the ships' favourite mark and chosen config, a move within the same map, the maintenance tab's resets."""
+    sa, sb = a.get('ships', {}), b.get('ships', {})
+    both = [(sa[sid], s) for sid, s in sb.items() if sid in sa]
+    qa, qb = a.get('quests', {}).get('active', {}), b.get('quests', {}).get('active', {})
+
+    def emptied(k):                                    # by its old entries: the operations of the draft write new ones (a granted item, uridium)
+        old, new = a.get(k) or [], b.get(k) or []
+        return bool(old) and old[0] not in new and old[-1] not in new
+    changed = {
+        'favorite': any(bool(x.get('favorite')) != bool(y.get('favorite')) for x, y in both),
+        'config': any(x.get('active_config') != y.get('active_config') for x, y in both),
+        'position': a.get('position', {}).get('mapId') == b.get('position', {}).get('mapId') and a.get('position') != b.get('position'),
+        'key_bindings': a.get('key_bindings') != b.get('key_bindings'),
+        'hints': any(a.get(k) and not b.get(k) for k in ('tips_shown', 'hints_closed', 'event_notification')),
+        'ui': a.get('ui') != b.get('ui'),
+        'game_settings': a.get('settings') != b.get('settings'),
+        'active_quests': bool(set(qa) - set(qb)),
+        'history': emptied('logbook') or emptied('account_history')}
+    return [k for k, x in changed.items() if x]
+
+
 def diff(a, b):
     """What changed from the original save (a) to the draft (b): fields [name, old, new], added/removed items (lootId -> count), count differences
-    [lootId, old, new], equipment (number of items whose place changed), ships, drones."""
+    [lootId, old, new], equipment (number of items whose place changed), ships, drones, other (_other). The panel can save only when 'number' is
+    not 0: everything an operation can change has to be counted here."""
     pa, pb = a.get('pilot', {}), b.get('pilot', {})
     fields = [[k, pa.get(f), pb.get(f)] for k, f in (('name', 'userName'), ('company', 'factionId'), ('level', 'level'), ('ep', 'ep'),
                                                      ('credits', 'credits'), ('uridium', 'uridium'), ('honor', 'honourPoints'),
@@ -651,16 +674,24 @@ def diff(a, b):
     if a.get('position', {}).get('mapId') != b.get('position', {}).get('mapId'):
         import map_links as H
         fields.append(['map', H.name(a.get('position', {}).get('mapId', 0)), H.name(b.get('position', {}).get('mapId', 0))])
+    look = lambda s: s.get('design') or s['lootId']               # the ship's chosen design (player_profile.ship_look)
+    for sid, s in b.get('ships', {}).items():
+        if sid in a.get('ships', {}) and look(a['ships'][sid]) != look(s):
+            fields.append(['look', look(a['ships'][sid]), look(s)])
     if int(a.get('ship', {}).get('hitPoints', 0)) != int(b.get('ship', {}).get('hitPoints', 0)):
         fields.append(['hp', int(a['ship'].get('hitPoints', 0)), int(b['ship'].get('hitPoints', 0))])
+    if int(a.get('ship', {}).get('shield', 0)) != int(b.get('ship', {}).get('shield', 0)):
+        fields.append(['shield', int(a['ship'].get('shield', 0)), int(b['ship'].get('shield', 0))])
     say = lambda d: dict(collections.Counter(d.values()))
     items_a, items_b = say(a.get('items', {})), say(b.get('items', {}))
     ga = say({k: s['lootId'] for k, s in a.get('ships', {}).items()})
     gb = say({k: s['lootId'] for k, s in b.get('ships', {}).items()})
     da = say({str(x['uid']): x['lootId'] for x in a.get('drones', [])})
     db = say({str(x['uid']): x['lootId'] for x in b.get('drones', [])})
+    designs = lambda d: dict(collections.Counter(l for s in d.get('ships', {}).values() for l in s.get('designs') or []))   # ship designs: kept on the ship, not in items
+    sa, sb = designs(a), designs(b)
     added, leaving = {}, {}
-    for x, y in ((items_a, items_b), (ga, gb), (da, db)):
+    for x, y in ((items_a, items_b), (ga, gb), (da, db), (sa, sb)):
         for l in set(x) | set(y):
             n = y.get(l, 0) - x.get(l, 0)
             if n > 0:
@@ -684,11 +715,12 @@ def diff(a, b):
         y = counts_a.get(x['uid'])
         if y and (y.get('level'), y.get('upgrade', 0)) != (x.get('level'), x.get('upgrade', 0)):
             level.append(x['lootId'])
-    upgrades_a, upgrades_b = a.get('upgrade_level', {}), b.get('upgrade_level', {})
-    level += [b['items'][i] for i in set(upgrades_a) | set(upgrades_b) if upgrades_a.get(i, 0) != upgrades_b.get(i, 0) and i in b.get('items', {})]
+    for key in ('upgrade_level', 'item_level'):                    # Assembly level; level of a P.E.T. gear or protocol
+        upgrades_a, upgrades_b = a.get(key, {}), b.get(key, {})
+        level += [b['items'][i] for i in set(upgrades_a) | set(upgrades_b) if upgrades_a.get(i, 0) != upgrades_b.get(i, 0) and i in b.get('items', {})]
     for key in ('unstable', 'particle', 'qfc'):                    # random attributes (edit window)
         ra, rb = a.get(key, {}), b.get(key, {})
-        level += [b['items'][i] for i in rb if ra.get(i) and ra[i] != rb[i] and i in b.get('items', {})]
+        level += [b['items'][i] for i in rb if ra.get(i) != rb[i] and i in a.get('items', {}) and i in b.get('items', {})]
     charges_a, hb = a.get('extra_uses', {}), b.get('extra_uses', {})
     counts += [[l, int(charges_a.get(l, 0)), int(hb[l])] for l in sorted(hb) if charges_a.get(l) != hb[l]]
     pet_of = lambda d:{k: (d.get('pet') or {}).get(k) for k in ('name', 'level', 'ep', 'fuel', 'destroyed', 'slot')}
@@ -697,13 +729,16 @@ def diff(a, b):
     stat = lambda d: (d.get('counters'), (d.get('gates') or {}).get('gates') and {k: v.get('done') for k, v in d['gates']['gates'].items()},
                       d.get('gate_times'), (d.get('pve') or {}).get('ebl'), d.get('labyrinth'), (d.get('mimesis') or {}).get('trips'),
                       d.get('play_sec'), d.get('created'))
-    if stat(a) != stat(b):
-        fields.append(['stats', None, sum(1 for x, y in zip(stat(a), stat(b)) if x != y)])
+    blank = lambda v: not v or (isinstance(v, dict) and all(blank(x) for x in v.values()))      # a part the load filled with zeros
+    moved = sum(1 for x, y in zip(stat(a), stat(b)) if x != y and not (x is None and blank(y)))
+    if moved:
+        fields.append(['stats', None, moved])
+    other = _other(a, b)
     layout_a, layout_b = _layout(a), _layout(b)
     hardware = len({t[-1] for t in layout_a ^ layout_b})
     return {'fields': fields, 'added': added, 'leaving': leaving, 'counts': counts, 'boosters': boost, 'levels': level,
-            'hardware': hardware,
-            'number': len(fields) + len(added) + len(leaving) + len(counts) + len(boost) + len(level) + (1 if hardware else 0)}
+            'hardware': hardware, 'other': other,
+            'number': len(fields) + len(added) + len(leaving) + len(counts) + len(boost) + len(level) + (1 if hardware else 0) + len(other)}
 
 
 # ------------------------------------------------------------------ operations

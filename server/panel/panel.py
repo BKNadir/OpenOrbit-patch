@@ -36,6 +36,7 @@ import platform_compat                   # noqa: E402
 platform_compat.certificates()           # macOS: if python.org Python's root certificate is missing, the system's bundle (before HTTPS; the servers inherit it)
 import paths as PTH          # noqa: E402
 import save_migration as SM  # noqa: E402
+import ship_models as SHM     # noqa: E402
 import settings as SET             # noqa: E402
 import lang as D               # noqa: E402
 from lang import t as _        # noqa: E402
@@ -1031,9 +1032,10 @@ def start_launch(server_only=False, friend=False):
 
 def readiness(folder):
     """The Play page's readiness line: client present, BepInEx (the plugin) installed, the game images dumped (character editor, in-game pages,
-    World Editor)."""
+    World Editor) and the ships' 3D models (Saves, character editor, hangar)."""
     ok = IST.check(folder)['valid']
-    return {'client': ok, 'plugin': ok and PATCH.installed(folder), 'images': ok and PATCH.images_ready(folder)}
+    return {'client': ok, 'plugin': ok and PATCH.installed(folder), 'images': ok and PATCH.images_ready(folder),
+            'models': ok and PATCH.models_ready(folder)}
 
 
 def prepare_images():
@@ -1061,10 +1063,11 @@ def prepare_images():
         if not PATCH.ready(folder):
             _step(_('Preparing BepInEx for the first launch (about half a minute)'))
             check(PATCH.warm_up(folder, cmd, env, PTH.LOGS, lambda d: o['steps'][-1].update(progress=d), stop=stop), _("BepInEx couldn't be prepared"))
-        if not PATCH.images_ready(folder):
+        if not (PATCH.images_ready(folder) and PATCH.models_ready(folder)):
             _step(_('Preparing the game images'))
-            check(PATCH.dump_images(folder, cmd, env, PTH.LOGS, lambda d: o['steps'][-1].update(progress=d), stop=stop),
-                  _('The client closed or took too long before the images were written. They are also made at your next PLAY.'))
+            PATCH.dump_images(folder, cmd, env, PTH.LOGS, lambda d: o['steps'][-1].update(progress=d), stop=stop)
+            check(PATCH.images_ready(folder), _('The client closed or took too long before the images were written. They are also made at your next PLAY.'))
+            check(PATCH.models_ready(folder), _("The images are ready, but the ships' 3D models could not be read from the client: the panel shows the 2D pictures."))
         _step(_('The game images are ready.'), 'done')
         o['finished'] = time.time()
     except (Error, RuntimeError, OSError) as e:
@@ -1994,6 +1997,8 @@ def h_get(path, q):
         return bot_get(path, q)
     if path.startswith('/api/world'):               # World Editor (worlds.py)
         return world_get(path, q)
+    if path == '/api/ship3d':                       # 3D ship preview: the design's and the plain ship's model (ship_models.py)
+        return SHM.preview(client_folder(), q.get('loot'))
     if path == '/api/supporters':                 # the sliding supporters strip in the sidebar
         return {'names': supporters()}
     if path == '/api/status':
@@ -2565,6 +2570,12 @@ class Handler(BaseHTTPRequestHandler):
             if not p:
                 return self._send(404, b'none', 'text/plain')
             return self._send(200, open(p, 'rb').read(), 'image/jpeg', {'Cache-Control': 'max-age=3600'})
+        if u.path.startswith('/game_models/'):     # the plugin's model dump (ship_models.py): meshes and textures, cached like the atlas pages
+            p = SHM.file(client_folder(), u.path[len('/game_models/'):])
+            if not p:
+                return self._send(404, b'none', 'text/plain')
+            return self._send(200, open(p, 'rb').read(), 'image/jpeg' if p.endswith('.jpg') else 'application/octet-stream',
+                              {'Cache-Control': 'max-age=3600'})
         if u.path.startswith('/game_images/'):
             p = game_image(u.path[len('/game_images/'):])
             if not p:
@@ -2584,10 +2595,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         origin = self.headers.get('Origin')         # a browser sends it on every POST: another site's page may not use the token-free routes either
+        n = int(self.headers.get('Content-Length') or 0)
         if not self._host_ok() or (origin and origin != 'http://' + self.headers.get('Host')):
+            self.rfile.read(max(0, min(n, 1 << 16)))         # closing with the body unread resets the connection on Windows: the 403 could get lost
             return self._send(403, {'error': 'host'})
         u = urlparse(self.path)
-        n = int(self.headers.get('Content-Length') or 0)
         raw = self.rfile.read(n) if n else b''
         if u.path == '/api/show':                  # second launch: reopen the window
             threading.Thread(target=open_window, args=('http://127.0.0.1:%d/' % PORT,), daemon=True).start()

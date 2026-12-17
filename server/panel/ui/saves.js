@@ -18,6 +18,7 @@ Object.assign(ICONS, {
 });
 
 const COMPANY_TAG = { 1: 'MMO', 2: 'EIC', 3: 'VRU' };
+const SE_EDGE = { mmo: [1, 0.4, 0.35], eic: [0.35, 0.65, 1], vru: [0.4, 1, 0.55] };      // the 3D ship's edge light (shipStage): the company colour
 const companyLower = f => (typeof f === 'number' ? COMPANY_TAG[f] : f || '').toLowerCase();
 const fmtShort = n => { try { return new Intl.NumberFormat(LOC(), { notation: 'compact', maximumFractionDigits: 1 }).format(n || 0); } catch (e) { return fmtN(n); } };
 const seEmpty = (size, iconEl) => h('span', { class: 'sprite vacant', style: { width: size + 'px', height: size + 'px' } }, icon(iconEl));
@@ -44,6 +45,9 @@ const droneImage = (lid, lv, size) => {
   el.dataset.loot = lid;
   return el;
 };
+// the client's P.E.T. asset of a level in lib_ships.xml (its 3D model in shipStage): pet-basic-1 .. pet-basic-20, each level its own mesh up to 15;
+// level 0 looks like level 1
+const petLoot = lv => 'pet-basic-' + Math.min(20, Math.max(1, lv || 0));
 const petImage = (lv, size) => spr(GI.index?.sprite['pet10-' + (lv || 0) + '_top'] ? 'pet10-' + (lv || 0) + '_top' : 'pet10_100x100', size, 'paw');
 const itemIcon = (lid, size, firma) => gameIcon(lid, size, firma || companyLower(SE.v?.pilot.company), 'box');
 // the company's character portrait in the game (CommonUI eic_char), otherwise the panel's crest
@@ -105,7 +109,7 @@ function saveScene(k) {
   const currency = (name, n, tag) => h('div', { class: 'se-currency-card' }, art('source_' + name, 'se-currency-icon'), h('div', null, h('span', null, tag), h('b', null, fmtN(n))));
   const meta = (iconEl, tag, value) => h('div', { class: 'se-meta' }, icon(iconEl), h('span', null, tag), h('b', null, value));
   return h('div', { class: 'card se-scene f-' + f },
-    h('div', { class: 'se-scene-ship' }, shipImage(k.ship_appearance, 250, f),
+    h('div', { class: 'se-scene-ship' }, shipStage(k.ship_appearance, shipImage(k.ship_appearance, 250, f), SE_EDGE[f], 'save'),
       h('div', { class: 'se-scene-ship-name' }, k.ship_appearance ? itemName(k.ship_appearance) : k.ship)),
     h('div', { class: 'se-scene-body' },
       h('div', { class: 'row wrap', style: { gap: '8px' } }, badge(T('ACTIVE SAVE'), 'info'), ...statusBadges(k)),
@@ -191,7 +195,8 @@ const SE_RESET = [['hints', N('Show tips again (closed and already shown ones, e
   ['ui', N('Reset menu bars and window positions')], ['game_settings', N("Reset the game's Settings window (graphics, sound, gameplay)")],
   ['active_quests', N('Drop accepted missions (finished ones stay)')], ['history', N('Clear the logbook and account history')]];
 const SE_FIELD = { name: N('Pilot name'), company: N('Company'), level: N('Level'), ep: N('Experience (EP)'), credits: N('Credits'), uridium: N('Uridium'), honor: N('Honor'),
-  premium: 'Premium', active_ship: N('Active ship'), map: N('Map'), hp: N('Ship hit points'), stats: N('Statistics (parts changed)') };
+  premium: 'Premium', active_ship: N('Active ship'), look: N('Look'), map: N('Map'), hp: N('Ship hit points'), shield: N('Ship shield'), stats: N('Statistics (parts changed)') };
+const SE_OTHER = { favorite: N('Favorite'), config: N('Config in use'), position: N('Position'), key_bindings: N('Key bindings'), ...Object.fromEntries(SE_RESET) };   // changes without a value to show (save_editor._other)
 
 function seOpen(k) {
   Object.assign(SE, { slot: k.id, name: k.name, v: null, tab: 'pilot', ship: null, config: null });
@@ -315,7 +320,7 @@ function seIdentity(v) {
   const sell = (name, n, tag) => h('div', { class: 'se-wallet-row' }, art('source_' + name, 'se-currency-icon'), h('span', null, tag), h('b', null, fmtN(n)));
   const value = (sp, iconEl, n, m) => h('div', { class: 'se-value', title: m != null ? fmtN(n) + ' / ' + fmtN(m) : fmtN(n) }, spr(sp, 20, iconEl), h('b', null, fmtShort(n)));
   return h('div', { class: 'card se-identity f-' + f },
-    h('div', { class: 'se-identity-scene' }, h('div', { class: 'se-ring' }), shipImage(g.appearance, 170, f)),
+    h('div', { class: 'se-identity-scene' }, h('div', { class: 'se-ring' }), shipStage(g.appearance || g.lootId, shipImage(g.appearance, 170, f), SE_EDGE[f], 'identity')),
     h('div', { class: 'se-identity-head' }, portrait(p.company, 'se-portrait lowercase', 84),
       h('div', { style: { minWidth: 0 } }, h('div', { class: 'se-identity-name' }, p.name), h('div', { class: 'se-pilot small' }, p.clan ? h('span', { class: 'se-clan' }, '[' + p.clan + ']') : null,
         badge(COMPANY_TAG[p.company] || '?', firmaCls(COMPANY_TAG[p.company])), p.premium ? badge('Premium', 'orange') : null))),
@@ -728,7 +733,7 @@ function seHangar(v) {
   return h('div', { class: 'stack' },
     h('div', { class: 'card se-card' }, strip),
     h('div', { class: 'card se-ship-card f-' + f },
-      h('div', { class: 'se-ship-scene' }, shipImage(g.appearance, 230, f)),
+      h('div', { class: 'se-ship-scene' }, shipStage(g.appearance || g.lootId, shipImage(g.appearance, 230, f), SE_EDGE[f])),
       h('div', { class: 'se-ship-info' },
         h('div', { class: 'row wrap', style: { gap: '8px' } }, h('h2', { class: 'se-ship-title' }, itemName(g.lootId)),
           g.active ? badge(T('Active ship'), 'ok') : null, g.favorite ? badge(T('Favorite'), 'orange') : null),
@@ -829,7 +834,7 @@ function sePet(v) {
   const name = h('input', { class: 'input', value: p.name || '', maxlength: 24, disabled: ro, onchange: e => e.target.value.trim() && e.target.value.trim() !== p.name && op({ name: e.target.value }) });
   return h('div', { class: 'stack' },
     h('div', { class: 'card se-pet' },
-      h('div', { class: 'se-pet-scene' }, h('div', { class: 'se-ring' }), petImage(p.level, 190)),
+      h('div', { class: 'se-pet-scene' }, h('div', { class: 'se-ring' }), shipStage(petLoot(p.level), petImage(p.level, 190), SE_EDGE[companyLower(v.pilot.company)], 'pet')),
       h('div', { class: 'se-pet-body stack', style: { gap: '14px' } },
         h('div', { class: 'row wrap', style: { gap: '8px' } }, h('h2', { class: 'se-ship-title' }, p.name || 'P.E.T.'), p.destroyed ? badge(T('Destroyed'), 'err') : badge(T('Ready'), 'ok'),
           p.heat ? badge('HEAT ' + p.heat, 'orange') : null),
@@ -1209,7 +1214,7 @@ function seStats(v) {
 // ---- summary of changes, save, discard
 function seChanges() {
   const f = SE.v.diff, ro = SE.v.read_only;
-  const value = (k, x) => x == null ? '—' : k === 'company' ? COMPANY_TAG[x] || x : k === 'active_ship' ? itemName(x) : k === 'premium' ? (x ? T('On') : T('Off'))
+  const value = (k, x) => x == null ? '—' : k === 'company' ? COMPANY_TAG[x] || x : k === 'active_ship' || k === 'look' ? itemName(x) : k === 'premium' ? (x ? T('On') : T('Off'))
     : typeof x === 'number' ? fmtN(x) : String(x);
   const section = (title, ...contents) => contents.flat().filter(Boolean).length ? h('div', { class: 'se-diff' }, h('div', { class: 'lbl' }, title), ...contents) : null;
   const items = (o, cls) => Object.keys(o).length ? h('div', { class: 'se-diff-items' }, Object.entries(o).map(([l, n]) => h('div', { class: 'se-diff-item ' + cls },
@@ -1223,6 +1228,7 @@ function seChanges() {
       section(T('Boosters'), f.boosters.length ? h('div', { class: 'small' }, f.boosters.map(itemName).join(', ')) : null),
       section(T('Levels'), f.levels.length ? h('div', { class: 'small' }, [...new Set(f.levels)].map(l => l === 'pet' ? 'P.E.T.' : itemName(l)).join(', ')) : null),
       section(T('Equipment'), f.hardware ? h('div', { class: 'small' }, T('{0} items changed place (equipped, unequipped or moved).', f.hardware)) : null),
+      section(T('Other changes'), f.other.map(k => h('div', { class: 'small' }, T(SE_OTHER[k] || k)))),
       !f.number ? h('div', { class: 'empty' }, T('No changes.')) : null],
     foot: [btn(T('Close'), () => m.close(), 'ghost'), ro ? null : btn(T('Cancel'), () => { m.close(); seCancel(); }, 'danger', 'undo', { disabled: !f.number }),
       ro ? null : btn(T('Save'), () => { m.close(); seSave(); }, 'primary', 'save', { disabled: !f.number })] });

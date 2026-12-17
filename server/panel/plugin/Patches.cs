@@ -109,6 +109,12 @@ public class Plugin : BasePlugin
             ImageDump.Log = Log;
             AddComponent<ImageDump>();
         });
+        Apply("ship models", () =>
+        {
+            ShipModelDump.Log = Log;
+            if (ShipModelDump.Wanted)
+                AddComponent<ShipModelDump>();
+        });
     }
 
     void Apply(string name, Action patch)

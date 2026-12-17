@@ -585,6 +585,7 @@
 "Confidence": "Selbstvertrauen",
 "Config changed.": "Konfig gewechselt.",
 "Config {0}": "Konfig {0}",
+"Config in use": "Verwendete Konfig",
 "Configuration and P.E.T.": "Konfig und P.E.T.",
 "Connected guests are dropped from the game; their saves stay on their own computers in their latest state.": "Verbundene Gäste werden aus dem Spiel geworfen; ihre Spielstände bleiben auf ihren eigenen Computern im neuesten Stand.",
 "Connected to Discord": "Mit Discord verbunden",
@@ -3661,6 +3662,7 @@
 "Escape when destroyed within (s)": "Fliehen bei Zerstörung innerhalb von (s)",
 "On this map": "Auf dieser Karte",
 "Other aliens": "Andere Aliens",
+"Other changes": "Weitere Änderungen",
 "X-1 to X-4 maps": "Karten X-1 bis X-4",
 "X-5 to X-8 maps": "Karten X-5 bis X-8",
 "Uber map": "Uber-Karte",
@@ -3702,5 +3704,16 @@
 "Empty: as long as the calendar says": "Leer: so lange, wie der Kalender sagt",
 "Back to the calendar ({0} days)": "Zurück zum Kalender ({0} Tage)",
 "Back to the calendar": "Zurück zum Kalender",
-"Some of its aliens and boxes have their own dates: they may not appear on the added days.": "Einige seiner Aliens und Boxen haben eigene Termine: An den zusätzlichen Tagen erscheinen sie eventuell nicht."
+"Some of its aliens and boxes have their own dates: they may not appear on the added days.": "Einige seiner Aliens und Boxen haben eigene Termine: An den zusätzlichen Tagen erscheinen sie eventuell nicht.",
+"3D view": "3D-Ansicht",
+"With design": "Mit Design",
+"Without design": "Ohne Design",
+"Drag to turn, scroll to zoom.": "Ziehen zum Drehen, Mausrad zum Zoomen.",
+"Drag to turn": "Ziehen zum Drehen",
+"The game client has no 3D model for this ship.": "Der Spielclient hat kein 3D-Modell für dieses Schiff.",
+"This window can't show 3D graphics (WebGL 2 is off).": "Dieses Fenster kann keine 3D-Grafik zeigen (WebGL 2 ist aus).",
+"The 3D models are not prepared yet. Close the game and press \"Prepare the game images\" on the Play page.": "Die 3D-Modelle sind noch nicht vorbereitet. Schließe das Spiel und klicke auf der Seite „Spielen“ auf „Spielbilder vorbereiten“.",
+"3D ship models": "3D-Schiffsmodelle",
+"Reading the 3D ship models": "3D-Schiffsmodelle werden gelesen",
+"The images are ready, but the ships' 3D models could not be read from the client: the panel shows the 2D pictures.": "Die Bilder sind bereit, aber die 3D-Modelle der Schiffe konnten nicht aus dem Client gelesen werden: Das Panel zeigt die 2D-Bilder."
 }
