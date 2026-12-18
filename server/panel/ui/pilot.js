@@ -21,7 +21,9 @@ Object.assign(ICONS, {
   fit: '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>',
 });
 if (!ICONS.bot) ICONS.bot = '<rect x="4" y="8" width="16" height="12" rx="2"/><path d="M12 8V4"/><circle cx="12" cy="3" r="1"/><circle cx="9" cy="14" r="1.2" fill="currentColor"/><circle cx="15" cy="14" r="1.2" fill="currentColor"/><path d="M2 13v3M22 13v3"/>';
-PAGES.push({ id: 'pilot', name: N('Auto Mode'), ic: 'bot', game: true, beta: true, sub: N('The server flies your ship: it fights aliens at the edge of your laser range, collects boxes and repairs at low HP.') });
+// fork: a page of the main section (not an in-game page): Auto Mode runs on the server for every save, also when this computer's own
+// game is closed (a save played from the OpenOrbit client, or one waiting to be played), so it is shown without a game in progress
+PAGES.splice(Math.max(0, PAGES.findIndex(p => p.id === 'play') + 1), 0, { id: 'pilot', name: N('Auto Mode'), ic: 'bot', beta: true, sub: N('The server flies your ship: it fights aliens at the edge of your laser range, collects boxes and repairs at low HP.') });
 GAME_PAGES.push(['pilot', N('Auto Mode'), '', 'bot']);
 RENDER.pilot = () => renderPilot();
 
@@ -121,6 +123,13 @@ const pilArg = a => typeof a === 'number' ? fmtN(a) : PIL_STOP[a] ? T(PIL_STOP[a
   : /^(ammunition|ability|tech|equipment)_/.test(a) ? itemName(a) : pilName(a);
 const pilModeName = k => T((PIL_MODES[k] || PIL_MODES.hunt).name);
 const pilSt = () => PIL.data?.status || {};
+// the top bar without the in-game tabs (this computer's game is closed: the other in-game pages are not open)
+function pilHeader(v) {
+  const currency = (name, n) => h('span', { class: 'pill shop-currency' }, art('source_' + name, 'shop-resource'), h('b', null, fmtN(n)));
+  const cur = PIL.saves.find(k => k.id === PIL.slot);
+  return h('div', { class: 'card game-top' }, h('div', { class: 'row', style: { gap: '8px' } }, icon('bot'), h('b', null, cur ? cur.name : '')),
+    h('div', { class: 'row wrap', style: { gap: '8px', justifyContent: 'flex-end' } }, currency('credits', v.credits), currency('uridium', v.uridium)));
+}
 const pilRadar = () => pilSt().radar || null;
 
 // ------------------------------------------------------------ the page
@@ -197,7 +206,8 @@ function pilCards() {
 }
 
 function pilRefresh() {
-  PIL.els.header.replaceChildren(gameHeader(pilSt(), 'pilot'));
+  const st = srvState(S.state), gameOpen = st.game === 'on' && st.client === 'on';
+  PIL.els.header.replaceChildren(gameOpen ? gameHeader(pilSt(), 'pilot') : pilHeader(pilSt()));
   pilCommand();
   pilRail();
   pilMapFeed(pilRadar());
