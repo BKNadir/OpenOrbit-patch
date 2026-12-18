@@ -280,6 +280,12 @@ def git_mode():
     write_tree(user, USER)                                   # untracked user files are not an obstacle
     u = G.Updater(user, os.path.join(user, 'server', 'save'), log=lambda s: None, opener=None)
     assert u.mode() == 'git' and u.installed()['version'] == go(user, 'rev-parse', 'HEAD')
+    # fork: a clone of the original repository follows the fork; any other origin (the fork, a mirror, this local one) is kept
+    assert u._git_source() == 'origin'
+    url = go(user, 'remote', 'get-url', 'origin')
+    go(user, 'remote', 'set-url', 'origin', 'https://github.com/kaanumay/OpenOrbit.git')
+    assert u._git_source() == 'https://github.com/%s.git' % G.REPO
+    go(user, 'remote', 'set-url', 'origin', url)
     assert u.check()['state'] == 'up_to_date'
     write_tree(dev, {'server/game.py': b'game v2'})
     go(dev, 'commit', '-qam', 'second version')

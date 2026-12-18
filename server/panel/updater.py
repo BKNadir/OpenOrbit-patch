@@ -201,10 +201,18 @@ class Updater:
         except (OSError, subprocess.TimeoutExpired):
             return False
 
+    def _git_source(self):
+        """Where to fetch from: 'origin', unless it is the original repository (kaanumay/OpenOrbit): then REPO's URL, so that a clone of
+        the original also follows this fork. A clone of the fork, a mirror or a local copy keeps its own origin."""
+        try:
+            url = self._go_to('remote', 'get-url', 'origin')
+        except Exception:                           # noqa: BLE001
+            url = ''
+        return 'https://github.com/%s.git' % REPO if not url or 'kaanumay/openorbit' in url.lower() else 'origin'
+
     def _git_remote(self):
-        """Fetch the latest version from REPO -> (local, remote commit). An error if the fetch fails. REPO's URL rather than 'origin',
-        so that a clone of the original repository also follows this fork."""
-        self._go_to('fetch', '--quiet', 'https://github.com/%s.git' % REPO, BRANCH)
+        """Fetch the latest version (_git_source) -> (local, remote commit). An error if the fetch fails."""
+        self._go_to('fetch', '--quiet', self._git_source(), BRANCH)
         return self._go_to('rev-parse', 'HEAD'), self._go_to('rev-parse', 'FETCH_HEAD')
 
     # ------------------------------------------------------------ check
