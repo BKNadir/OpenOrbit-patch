@@ -184,5 +184,84 @@ class Gateway(unittest.TestCase):
         ws.close()
 
 
+class PanelSide(unittest.TestCase):
+    """The panel: Remote access settings (config.py), the gateway started next to a multi-session server and restarted when a remote
+    setting changes (processes.Manager.start_gateway / restart_gateway)."""
+
+    def setUp(self):
+        sys.path.insert(0, os.path.join(ROOT, 'server', 'panel'))
+        import processes as PR
+        self.PR = PR
+
+    def test_settings(self):
+        from config import PanelConfig
+        c = PanelConfig(os.path.join(tempfile.mkdtemp(), 'panel.json'))
+        self.assertEqual((c.get('remote_access'), c.get('remote_port'), c.get('remote_password')), (False, 8443, ''))
+        c.update({'remote_port': 80, 'remote_access': True})
+        self.assertGreaterEqual(c.get('remote_port'), 1024)                 # LIMITS: no privileged port
+        self.assertTrue(c.get('remote_access'))
+
+    def test_started_and_restarted(self):
+        PR = self.PR
+        started, stopped = [], []
+
+        class FakeProcess:
+            def __init__(self, name, cmd, console, stop_file, env):
+                self.name, self.env, self.alive = name, env, False
+
+            def start(self):
+                self.alive = True
+                started.append(json.loads(self.env['OO_GATEWAY']))
+                return self
+
+            def stop(self, *a):
+                self.alive = False
+                stopped.append(self.name)
+        old = PR.Process, PR.listening
+        PR.Process, PR.listening = FakeProcess, lambda port, table=None: False
+        try:
+            m = PR.Manager(tempfile.mkdtemp(), log=lambda *a: None)
+            settings = {'on': True, 'port': 8443}
+            m.gateway = lambda slot: json.dumps({'port': settings['port'], 'key': 'K', 'main': slot}) if settings['on'] else None
+            m.running = lambda: True
+            m.multi, m.slot = True, 'main'
+            m.start_gateway('main')
+            self.assertEqual(started[-1]['main'], 'main')
+            m.start_gateway('main')                                       # already running: not twice
+            self.assertEqual(len(started), 1)
+            settings['port'] = 9443
+            m.restart_gateway()                                           # a remote setting changed: stopped, started with it
+            self.assertEqual((stopped, started[-1]['port']), (['gateway'], 9443))
+            settings['on'] = False
+            m.restart_gateway()                                           # turned off: stopped only
+            self.assertEqual((len(stopped), len(started)), (2, 2))
+            settings['on'], m.multi = True, False
+            m.restart_gateway()                                           # a single-player server: waits for PLAY
+            self.assertEqual(len(started), 2)
+        finally:
+            PR.Process, PR.listening = old
+
+
+class Frames(unittest.TestCase):
+    """websocket.py: the handshake key (RFC 6455's example), ping answered with pong, a fragmented message, close."""
+
+    def test_accept_key(self):
+        self.assertEqual(WS.accept_key('dGhlIHNhbXBsZSBub25jZQ=='), 's3pPLMBiTxaQ9kYGzzhZRbK+xOo=')
+
+    def test_ping_fragments_close(self):
+        a, b = socket.socketpair()
+        srv, cli = WS.WebSocket(a, client=False), WS.WebSocket(b, client=True)
+        cli.send(b'', WS.PING)
+        srv.send(b'pong?')                                    # the server's reader answers the ping, then gives the data
+        cli.send(b'hel', WS.TEXT)
+        self.assertEqual(cli.recv(), b'pong?')
+        self.assertEqual(srv.recv(), b'hel')
+        b.sendall(bytes([0x02, 0x80 | 2]) + b'\0\0\0\0' + b'ab' + bytes([0x80, 0x80 | 2]) + b'\0\0\0\0' + b'cd')   # two frames, masked by 0
+        self.assertEqual(srv.recv(), b'abcd')
+        cli.close()
+        with self.assertRaises(WS.Closed):
+            srv.recv()
+
+
 if __name__ == '__main__':
     unittest.main()
