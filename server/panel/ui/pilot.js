@@ -20,6 +20,7 @@ Object.assign(ICONS, {
   eraser: '<path d="M7 21h13"/><path d="M5.5 15.5 14 7l5 5-8.5 8.5H8z"/><path d="M10.5 10.5l5 5"/>',
   fit: '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>',
 });
+if (!ICONS.layers) ICONS.layers = '<path d="M12 2 2 7l10 5 10-5-10-5z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/>';
 if (!ICONS.bot) ICONS.bot = '<rect x="4" y="8" width="16" height="12" rx="2"/><path d="M12 8V4"/><circle cx="12" cy="3" r="1"/><circle cx="9" cy="14" r="1.2" fill="currentColor"/><circle cx="15" cy="14" r="1.2" fill="currentColor"/><path d="M2 13v3M22 13v3"/>';
 // fork: a page of the main section (not an in-game page): Auto Mode runs on the server for every save, also when this computer's own
 // game is closed (a save played from the OpenOrbit client, or one waiting to be played), so it is shown without a game in progress
@@ -63,16 +64,20 @@ const PIL_MODES = {
   gate: { name: N('Galaxy gate'), ic: 'star', sp: 'icon_gate', sub: N('Plays a gate wave by wave') },
   quest: { name: N('Quests'), ic: 'note', sp: 'homestation_questgiver', sub: N('Follows your active quests') },
   mining: { name: N('Mining'), ic: 'cart', sp: 'resource_ore_promerium', sub: N('Harvests ore and sells it') },
+  helper: { name: N('Helper'), ic: 'users', sp: '', sub: N('Helps the weakest member of its group') },
 };
-// 'mode' is the chosen mode's tab (its name and icon come from PIL_MODES)
-const PIL_TABS = [['mode', '', ''], ['combat', N('Combat'), 'play'], ['support', N('Support'), 'zap'], ['safety', N('Safety'), 'shield'],
+// fork (user request 2026-12-18): the first tab is the modes' order (primary, secondary, tertiary), then one tab per chosen mode
+// ('mode:<mode>' cards), then the shared tabs
+const PIL_TABS = [['modes', N('Modes'), 'layers'], ['combat', N('Combat'), 'play'], ['support', N('Support'), 'zap'], ['safety', N('Safety'), 'shield'],
   ['settings', N('Settings'), 'sliders']];
+const PIL_RANKS = [N('Primary mode'), N('Secondary mode'), N('Tertiary mode')];
+const pilModes = () => (PIL.data.config.modes && PIL.data.config.modes.length ? PIL.data.config.modes : [PIL.data.config.mode || 'hunt']);
 const PIL_STATE = { off: N('Stopped'), running: N('Running'), paused: N('Paused') };
 const PIL_MODE = {
   fight: N('Fighting'), box: N('Collecting a box'), roam: N('Patrolling'), gate: N('Going to the next wave'), flee: N('Going to a safe zone'),
   repair: N('Repairing'), idle: N('Waiting'), travel: N('Flying to the hunting map'), home: N('Going to the base before stopping'), sell: N('Going to sell the cargo'),
   ore: N('Harvesting ore'), hide: N('Hiding from an enemy pilot'), quest: N('Going to a quest giver'), gate_trip: N('Going to the galaxy gate'),
-  quest_point: N("Flying to the quest's point"), quest_trade: N('Going to the 5-2 trader'), quest_summon: N('Provoking the Cubikon'),
+  follow: N('Following the member'), quest_point: N("Flying to the quest's point"), quest_trade: N('Going to the 5-2 trader'), quest_summon: N('Provoking the Cubikon'),
 };
 const PIL_REASON = {
   dead: N('Your ship is destroyed.'), jumping: N('Jumping through a portal.'), manual: N('You moved the ship: resuming in {0} s.'),
@@ -103,15 +108,15 @@ const PIL_NOTES = [N('Started in {0} mode.'), N('Stopped.'), N('Stopped: {0}'), 
   N('Cargo full and selling is off: quest step set aside.'), N('Skylab upgrade not possible (budget, credits or resources): quest step set aside.'),
   N('Laboratory upgrade not possible (the part is full): quest step set aside.'), N('Quest step made no progress for {0} minutes: set aside.'),
   N('Quest step set aside: {0}'), N('Smart Bomb: {0} aliens around.'),
-  N('Too much fire ({0} aliens attacking, {1} % HP): going to a safe zone.')];
+  N('Too much fire ({0} aliens attacking, {1} % HP): going to a safe zone.'),
+  N('{0} mode: {1} Waiting for another mode of the list.'), N('{0} mode can be played again: switching back to it.'), N('Helping {0}.'),
+  N('Flying to {0} to help {1}.'), N('Repairing {0} ({1} % HP).')];
 const PIL_QKIND = { q_kill: N('aliens to destroy'), q_visit: N('a map to visit'), q_giver: N('back to the quest giver'),
   q_point: N('a point to reach'), q_travel: N('a distance to fly'), q_stay: N('time to spend on a map'), q_boxes: N('bonus boxes to collect'),
   q_ore: N('ore to collect'), q_grind: N('any aliens to destroy'), q_gate: N('a galaxy gate'), q_pvp: N('enemy pilots'),
   q_act: N('an action (laboratory, slot bar, Skylab, Assembly)'), q_asset: N('a station object to visit'), q_egate: N('the starter gate'),
   q_die: N('losing the ship'), q_mine: N('mines to lay') };
 const PIL_WHEN = [['hp', N('HP below (%)')], ['shield', N('Shield below (%)')], ['fight', N('While fighting')], ['big', N('Target HP at least')], ['always', N('As soon as ready')]];
-// A mode's "then" setting: what the bot does when the mode has nothing left to do.
-const PIL_THEN = [['stop', N('Stop')], ['hunt', N('Switch to Hunt')], ['quest', N('Switch to Quests')], ['mining', N('Switch to Mining')]];
 const PIL_COMPANY = { 1: ['MMO', '#ff5a5a'], 2: ['EIC', '#4aa3ff'], 3: ['VRU', '#46d27f'] };
 
 // Small per-browser memory (the open tab, the map's layers); the page works without it.
@@ -164,7 +169,7 @@ async function renderPilot() {
     return;
   }
   if (PIL.data.status?.catalog) PIL.cat = PIL.data.status.catalog;
-  if (!PIL.tab) { const t = pilMem('tab'); PIL.tab = PIL_TABS.some(([k]) => k === t) ? t : 'mode'; }
+  if (!PIL.tab) PIL.tab = pilMem('tab') || 'modes';           // pilTabs falls back to 'modes' if the tab is not there
   const e = PIL.els = { saves: pilSavesStrip(), header: h('div'), cmd: h('div', { class: 'card pil-cmd' }), rail: h('div', { class: 'pil-rail' }),
     tabs: h('div', { class: 'seg pil-tabs' }), cards: h('div', { class: 'grid pil-cards' }) };
   PIL.journal = 0;
@@ -190,17 +195,22 @@ async function renderPilot() {
   S.timers.push(PIL.timer);
 }
 
+function pilTabList() {
+  const modes = pilModes().filter(k => PIL_MODES[k]).map(k => ['mode:' + k, PIL_MODES[k].name, PIL_MODES[k].ic]);
+  return [PIL_TABS[0], ...modes, ...PIL_TABS.slice(1)];
+}
 function pilTabs() {
-  const m = PIL_MODES[PIL.data.config.mode] || PIL_MODES.hunt;
-  PIL.els.tabs.replaceChildren(...PIL_TABS.map(([k, t, ic]) => h('button', { class: k === PIL.tab ? 'on info' : '', onclick: () => {
+  const tabs = pilTabList();
+  if (!tabs.some(([k]) => k === PIL.tab)) PIL.tab = 'modes';
+  PIL.els.tabs.replaceChildren(...tabs.map(([k, t, ic]) => h('button', { class: k === PIL.tab ? 'on info' : '', onclick: () => {
     PIL.tab = k; pilMem('tab', k); pilTabs(); pilCards();
-  } }, icon(k === 'mode' ? m.ic : ic), T(k === 'mode' ? m.name : t))));
+  } }, icon(ic), T(t))));
 }
 
 // The active tab's cards (the mode tab: the chosen mode's cards, 'mode:<mode>').
 function pilCards() {
   PIL.aliensSig = '';
-  const tab = PIL.tab === 'mode' ? 'mode:' + PIL.data.config.mode : PIL.tab;
+  const tab = PIL.tab;
   PIL.els.cards.replaceChildren(...PILC.filter(c => [].concat(c.tab).includes(tab)).sort((a, b) => a.order - b.order).map(c => c.build()));
   pilRefreshAliens();
 }
@@ -241,7 +251,6 @@ const pilSelect = (path, options, cast = String) => h('select', { class: 'input'
 const pilFields = (...f) => h('div', { class: 'grid pil-fields' }, ...f);
 const pilNoGame = () => h('p', { class: 'muted small' }, T('Start the game once to fill this list.'));
 const pilCard = (ic, title, desc, ...body) => h('div', { class: 'card' }, h('h2', null, icon(ic), title), desc ? h('p', { class: 'desc' }, desc) : null, ...body);
-const pilThen = (block, own) => pilFields(field(T('Then'), pilSelect(block + '.then', PIL_THEN.filter(([k]) => k !== own).map(([k, l]) => [k, T(l)]))));
 const pilFill = (el, ...kids) => el.replaceChildren(...kids.flat().filter(k => k != null && k !== false && k !== ''));
 // a game sprite, or the panel's icon when the dump is missing
 const pilSprite = (name, size, fallback) => name && GI.index?.sprite[name] ? sprite(name, size)
@@ -305,15 +314,13 @@ function pilMapList(path, emptyText) {
 // built once (the button again when the state changes); the line is filled every second.
 function pilCommand() {
   const card = PIL.els.cmd, d = PIL.data, st = pilSt(), cfg = d.config, on = cfg.enabled;
-  if (!card._pil) {
-    const tiles = Object.entries(PIL_MODES).map(([k, m]) => h('button', { class: 'pil-mode-tile', type: 'button', 'data-mode': k, title: T(m.sub),
-      onclick: () => k !== PIL.data.config.mode && pilSet('mode', k).then(() => { pilTabs(); pilCards(); pilCommand(); }) },
-    GI.index?.sprite[m.sp] ? sprite(m.sp, 38) : icon(m.ic), h('b', null, T(m.name)), h('small', null, T(m.sub))));
-    card._pil = { tiles, go: h('div', { class: 'pil-go' }), strip: h('div', { class: 'pil-strip' }), on: null };
-    card.replaceChildren(h('div', { class: 'pil-modes' }, tiles), card._pil.go, card._pil.strip);
+  if (!card._pil) {                         // fork: the modes are chosen in the Modes tab (their order); here only their names
+    card._pil = { order: h('div', { class: 'row wrap pil-order' }), go: h('div', { class: 'pil-go' }), strip: h('div', { class: 'pil-strip' }), on: null };
+    card.replaceChildren(card._pil.order, card._pil.go, card._pil.strip);
   }
   const p = card._pil;
-  p.tiles.forEach(t => t.classList.toggle('on', t.dataset.mode === cfg.mode));
+  pilFill(p.order, pilModes().map((k, i) => h('span', { class: 'pill' + (on && (st.run_mode || cfg.mode) === k ? ' info' : ''), title: T(PIL_RANKS[i]) },
+    (i + 1) + '. ', icon((PIL_MODES[k] || PIL_MODES.hunt).ic), pilModeName(k))));
   if (p.on !== on) {
     p.on = on;
     const b = btn(on ? T('Stop') : T('Start'), async () => {
@@ -330,7 +337,7 @@ function pilCommand() {
   const stopped = !on && st.stats?.stop_reason && PIL_STOP[st.stats.stop_reason] ? T(PIL_STOP[st.stats.stop_reason]) : '';
   const t = st.target;
   const doing = on && state === 'running' && st.mode ? (st.mode === 'fight' && t ? T('Fighting {0}', pilName(t.name)) : T(PIL_MODE[st.mode] || st.mode)) : '';
-  // after a mode's end the running mode can differ from the chosen one ('then')
+  // after a mode's end the running mode can differ from the primary one (the next of the list)
   const other = on && st.run_mode && st.run_mode !== cfg.mode && PIL_MODES[st.run_mode] ? T('Running: {0} (after {1})', pilModeName(st.run_mode), pilModeName(cfg.mode)) : '';
   const away = on && st.hunt_map && st.hunt_map !== st.map ? T('Heading for {0}', st.hunt_map) : '';
   pilFill(p.strip, h('span', { class: 'pil-state' }, dot(cls), T(PIL_STATE[state] || state)),
@@ -1241,9 +1248,7 @@ PILC.push({ id: 'gates', tab: 'mode:gate', order: 10, build: () => {
       pilGauge(T('Parts'), cur.parts, cur.need, 'var(--violet)', cur.parts + ' / ' + cur.need),
       pilGauge(T('Lives'), cur.lives, Math.max(cur.lives, 10), 'var(--ok)', String(cur.lives))) : null,
     h('p', { class: 'desc' }, T('Max spin price: the generator is spun with uridium only while a spin costs this much or less (for example 80 U with the Premium, weekend or shop discounts). With a price set, a build budget of 0 means no limit other than the uridium you have.')),
-    pilCheck('gates.repeat', T('Play the list again and again (each gate built again within the build budget)')),
-    h('p', { class: 'desc', style: { marginTop: '12px' } }, T('When the gate is done or cannot be played (not built, no life left, no route):')),
-    pilThen('gates', 'gate'));
+    pilCheck('gates.repeat', T('Play the list again and again (each gate built again within the build budget)')));
 } });
 
 // ------------------------------------------------------------ Quests mode
@@ -1267,9 +1272,7 @@ PILC.push({ id: 'quests', tab: 'mode:quest', order: 10, build: () => {
     chosen ? h('p', { class: 'muted small' }, T('Only this quest is played; no other quest is taken.'))
       : pilCheck('quests.accept', T('Take a new quest at a quest giver when none can be played (lowest level first, then up)')),
     chosen ? null : pilFields(field(T('Quests to take at once'), pilNum('quests.accept_count', 1, 20))),
-    pilCheck('ore.sell', T('Sell the cargo at the base when it is full, then come back')),     // the Ore card's (Hunt); off: only a sale quest's ore is sold
-    h('p', { class: 'desc', style: { marginTop: '12px' } }, chosen ? T('When this quest is done or cannot be played:') : T('When no quest can be played nor taken:')),
-    pilThen('quests', 'quest'));
+    pilCheck('ore.sell', T('Sell the cargo at the base when it is full, then come back')));     // the Ore card's (Hunt); off: only a sale quest's ore is sold
 } });
 
 // ------------------------------------------------------------ Mining mode
@@ -1279,6 +1282,39 @@ PILC.push({ id: 'mining', tab: 'mode:mining', order: 10, build: () => pilCard('c
   pilOres().length ? pilPickSet('mining.types', pilOres()) : pilNoGame(),
   pilFields(field(T('Ore distance'), pilNum('mining.radius', 0, 30000, 100)), field(T('Sell when free cargo at or below'), pilNum('mining.sell_free', 0, 100000, 10)),
     field(T('Next map after (s) without ore'), pilNum('mining.leave_empty_sec', 0, 3600, 10)))) });
+
+// ------------------------------------------------------------ Modes (fork): primary, secondary, tertiary
+// A mode that cannot be played gives way to the next one; as soon as a higher one can be played again the bot goes back to it.
+function pilModeOrder() {
+  const cur = pilModes();
+  const save = list => pilSave({ modes: list, mode: list[0] }).then(() => { pilTabs(); pilCards(); pilCommand(); });
+  const row = i => {
+    const pick = cur[i];
+    const taken = new Set(cur.filter((_, j) => j !== i));
+    const tiles = Object.entries(PIL_MODES).map(([k, m]) => h('button', { class: 'pil-mode-tile' + (k === pick ? ' on' : ''), type: 'button',
+      title: T(m.sub), disabled: taken.has(k) || (i > 0 && !cur[i - 1]),
+      onclick: () => { if (k === pick) return; const list = cur.slice(0, i).concat([k], cur.slice(i + 1).filter(x => x !== k)); save(list.slice(0, 3)); } },
+    m.sp && GI.index?.sprite[m.sp] ? sprite(m.sp, 38) : icon(m.ic), h('b', null, T(m.name)), h('small', null, T(m.sub))));
+    if (i > 0) tiles.push(h('button', { class: 'pil-mode-tile' + (!pick ? ' on' : ''), type: 'button', disabled: !cur[i - 1],
+      onclick: () => pick && save(cur.slice(0, i)) }, icon('x'), h('b', null, T('None')), h('small', null, T('The list stops here'))));
+    return h('div', { class: 'pil-rank' }, h('div', { class: 'lbl' }, (i + 1) + '. ' + T(PIL_RANKS[i])), h('div', { class: 'pil-modes' }, tiles));
+  };
+  return [row(0), row(1), row(2)];
+}
+PILC.push({ id: 'modes', tab: 'modes', order: 10, build: () => h('div', { class: 'card', style: { gridColumn: '1 / -1' } },
+  h('h2', null, icon('layers'), T('Modes')),
+  h('p', { class: 'desc' }, T("The bot plays the primary mode. When it cannot (gate done or not built, no quest to play, nobody to help), it goes on with the secondary, then the tertiary; as soon as a mode higher up can be played again (checked every minute), it goes back to it. With nothing left, it stops. Hunt and Mining never end: a mode after them is never reached.")),
+  ...pilModeOrder()) });
+
+// ------------------------------------------------------------ Helper mode (fork)
+PILC.push({ id: 'helper', tab: 'mode:helper', order: 10, build: () => pilCard('users', T('Helper'),
+  T("The server flies every pilot of the group, so the bot helps the weakest member (lowest level, then lowest HP) or the one named below: it flies to its map, stays close to it and repairs it with the abilities that heal the group (Aegis, Solace). It fires at the member's target, unless the member destroys it alone within the time below: then it takes the aliens attacking the member. A pilot firing at the member is attacked at once (several: the nearest each time), the ship staying by the member."),
+  pilFields(field(T('Pilot to help (empty: the weakest)'), h('input', { class: 'input', value: pilGet('helper.member') || '', placeholder: T('Pilot name'),
+    onchange: e => pilSet('helper.member', e.target.value.trim()) })),
+    field(T('Stay within (distance)'), pilNum('helper.follow_dist', 150, 2000, 50)),
+    field(T("Repair the member at or below (% HP)"), pilNum('helper.heal_pct', 0, 100)),
+    field(T('Quick kill (s): the member deals with it alone'), pilNum('helper.quick_sec', 5, 300))),
+  h('p', { class: 'muted small' }, T('Invite the bot pilot into a group (in the game) for this mode to have someone to help.'))) });
 
 // ------------------------------------------------------------ Combat
 PILC.push({ id: 'combat', tab: 'combat', order: 10, build: () => {

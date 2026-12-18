@@ -31,7 +31,7 @@ from . import brain as B
 from . import config as C
 from .stats import Stats, text
 from .tasks import economy as ECON, modes as MODES, players as PLAYERS, quests as QUESTS, recover as RECOVER, stop as STOP, support as SUPPORT
-from .tasks import gates as GATES, lure as LURE, travel as TRAVEL
+from .tasks import gates as GATES, helper as HELPER, lure as LURE, travel as TRAVEL
 
 STEP = 0.25
 CATALOG_SEC = 10              # the panel's lists (maps, owned items) are refreshed this often
@@ -92,7 +92,9 @@ class Pilot:
         self.roam_seen = {}             # map -> {patrol cell: last time the ship was there} (brain.roam_point: the patrol covers the map)
         self.fight_until = 0.0          # enemy pilots seen with the 'fight' reaction: they are the targets until then (tasks/players.py)
         self.no_shelter = None          # the map already noted as having no safe zone to hide in
-        self.ended = set()              # the modes that ended in this run (a 'then' back to one of them stops the bot: no ping-pong)
+        self.ended = {}                 # mode -> when it last ended in this run (tasks/modes.next_mode / climb: tried again after RETRY_SEC)
+        self.climb_at = now             # the last look at the modes above the running one (tasks/modes.climb)
+        self.ward_id = None             # Helper mode: the member helped (tasks/helper.ward)
         self.quests_finished = set()    # the quests completed in this run (the 'quest' event)
         self.ignored, self.box_ignored = {}, {}         # alien id / box hash -> until when it is left alone
         self.track = None               # (target id, lowest HP + shield seen, since when): track_target
@@ -107,6 +109,7 @@ class Pilot:
     def set_mode(self, mode):
         """The running mode (tasks/modes.py); what one mode keeps."""
         self.run_mode = mode
+        self.waiting = False            # fork: every mode of the list ended a moment ago: waiting for one (tasks/modes.climb)
         self.errand = ''                # going somewhere (travel, home, sell, quest, gate_trip): see fight_or_collect
         self.hunt_map, self.empty_since, self.gate_done = None, None, False
         self.gate_key, self.gate_played, self.gate_skipped = None, set(), set()     # Galaxy gate mode's list (tasks/gates.goal)
@@ -206,16 +209,23 @@ class Pilot:
             pass
 
     def mode_end(self, reason):
-        """The running mode has nothing left to do (gate done / not built / out of lives / out of reach, no quest): its 'then' setting,
-        stop (going home first with go_home) or another mode (not one that already ended in this run)."""
+        """The running mode has nothing left to do (gate done / not built / out of lives / out of reach, no quest, nobody to help): the
+        next mode of the settings' list (fork: primary, secondary, tertiary; one that ended within RETRY_SEC is skipped), or none left:
+        stop (going home first with go_home)."""
+        now = time.time()
         mode = MODES.current(self)
-        self.ended.add(mode)
-        block = MODES.THEN_BLOCK.get(mode)
-        then = self.cfg[block]['then'] if block else 'stop'
-        if then == 'stop' or then in self.ended:
+        self.ended[mode] = now
+        nxt = MODES.next_mode(self, mode, now)
+        if nxt is None:
+            if any(m != mode for m in MODES.order(self)):       # another mode of the list can come back: wait for it instead of stopping
+                self.note('{0} mode: {1} Waiting for another mode of the list.', mode, reason)
+                self.waiting = True
+                self.drop_target(only_ours=True)
+                return None
             return self.stop(reason)
-        self.note('{0} mode: {1} Switching to {2}.', mode, reason, then)
-        self.set_mode(then)
+        self.note('{0} mode: {1} Switching to {2}.', mode, reason, nxt)
+        self.climb_at = now
+        self.set_mode(nxt)
 
     # ------------------------------------------------------------ loop
     def loop(self, world):
@@ -246,8 +256,8 @@ class Pilot:
         self.stats.reset(now)
         self.reset_run(now)
         self.start_map = self.act.map_id()
-        self.cfg_mode = self.cfg['mode']
-        self.set_mode(self.cfg['mode'])
+        self.cfg_mode = MODES.order(self)
+        self.set_mode(self.cfg_mode[0])
         self.act.set_ammo(self.cfg['laser_ammo'])
         self.act.set_rocket(self.cfg['rocket_ammo'])
         self.note('Started in {0} mode.', self.run_mode)
@@ -271,12 +281,19 @@ class Pilot:
             return
         if not self.running:
             self.start(now)
-        elif cfg['mode'] != self.cfg_mode:              # another mode chosen in the panel while running
-            self.cfg_mode = cfg['mode']
-            self.set_mode(cfg['mode'])
+        elif MODES.order(self) != self.cfg_mode:        # another mode list chosen in the panel while running
+            self.cfg_mode = MODES.order(self)
+            self.set_mode(self.cfg_mode[0])
             self.ended.clear()
             self.drop_target(only_ours=True)
             self.note('{0} mode chosen.', self.run_mode)
+        else:
+            up = MODES.climb(self, now)             # fork: a mode above the running one can be played again
+            if up:
+                self.note('{0} mode can be played again: switching back to it.', up)
+                self.ended.pop(up, None)
+                self.drop_target(only_ours=True)
+                self.set_mode(up)
         why = act.busy()
         if why == 'dead':
             self.state, self.reason, self.mode, self.target = 'paused', 'dead', None, None
@@ -325,6 +342,19 @@ class Pilot:
                 self.note('Repaired: back to work.')
             else:
                 return self.safety(s, hunt, now, over)
+        if self.waiting:                            # fork: no mode of the list can be played for now: fight back only
+            kind, it = B.decide(s, hunt, self.target, hunt=False, boxes=False, defend=hunt['defend'], hold=True)
+            if kind == 'fight':
+                self.mode, self.target, self.shot = 'fight', it['id'], it['id']
+                self.act.attack(it['id'])
+            else:
+                self.mode = 'idle'
+                self.drop_target(only_ours=True)
+            return
+        if MODES.current(self) == 'helper':        # fork: Helper mode flies and fires on its own (tasks/helper.py)
+            if not HELPER.run(self, s, hunt, now):
+                self.mode_end('No group member to help.')
+            return
         self.fight_or_collect(s, hunt, now)
 
     def hunt_cfg(self, now):

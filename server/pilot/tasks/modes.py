@@ -4,11 +4,15 @@ resupply, enemy pilots, after a death, stop conditions) run in every mode.
   gate    a galaxy gate end to end (tasks/gates.py); off the gate map it does not hunt, it only fights back
   quest   the active quests lead the bot (tasks/quests.py): their aliens, maps, points, ore, the quest giver; it hunts only for them
   mining  harvests the chosen ores on the Mining maps and sells the cargo at the base; it does not hunt, it only fights back
-A mode with nothing left to do (gate done / not built / out of lives, no quest to play) goes on with its 'then' setting: stop, or another
-mode (Pilot.mode_end; the running mode is Pilot.run_mode, the chosen one stays in the settings). Inside any gate map the waves are fought."""
-from . import economy as ECON, gates as GATES, quests as QUESTS, stop as STOP, travel as TRAVEL
+  helper  (fork) stays with the weakest member of its group, repairs it and fights what it fights or what attacks it (tasks/helper.py)
+The modes come in the order of the settings' list (fork, user request 2026-12-18: primary, secondary, tertiary). A mode with nothing left
+to do (gate done / not built / out of lives, no quest to play, no group member to help) gives way to the next one of the list (Pilot.mode_end;
+none left: the bot stops), and every RETRY_SEC the modes above the running one are tried again: the first one that can be played takes over
+(climb). Inside any gate map the waves are fought."""
+from . import economy as ECON, gates as GATES, helper as HELPER, quests as QUESTS, stop as STOP, travel as TRAVEL
 
-NAMES = {'hunt': 'Hunt', 'gate': 'Galaxy gate', 'quest': 'Quests', 'mining': 'Mining'}
+NAMES = {'hunt': 'Hunt', 'gate': 'Galaxy gate', 'quest': 'Quests', 'mining': 'Mining', 'helper': 'Helper'}
+RETRY_SEC = 60                 # a mode that ended is tried again after this long (the modes above the running one)
 THEN_BLOCK = {'gate': 'gates', 'quest': 'quests'}         # the modes that can end, and where their 'then' is
 
 
@@ -30,7 +34,38 @@ def allows(pilot, what):
                 or (what == 'sell' and bool(g) and (g['kind'] == 'ore' or g['box'] == 'cargo') and c['ore']['sell']))
     if m == 'mining':
         return what in ('harvest', 'sell', 'roam')
-    return False                                            # gate mode off the gate map: only its trip
+    return False                                            # gate mode off the gate map, helper: their own errands
+
+
+def order(pilot):
+    return list(pilot.cfg.get('modes') or [pilot.cfg['mode']])
+
+
+def feasible(pilot, mode, now):
+    """Whether a mode above the running one may take over now: it did not end within RETRY_SEC, and (Helper) a member to help is there.
+    Galaxy gate and Quests are tried again (they end at once by themselves when there is still nothing to play)."""
+    if now - pilot.ended.get(mode, -1e9) < RETRY_SEC:
+        return False
+    return HELPER.ward(pilot, now) is not None if mode == 'helper' else True
+
+
+def next_mode(pilot, mode, now):
+    """The mode after this one in the list that did not end within RETRY_SEC -> mode or None."""
+    ms = order(pilot)
+    rest = ms[ms.index(mode) + 1:] if mode in ms else ms
+    return next((m for m in rest if now - pilot.ended.get(m, -1e9) >= RETRY_SEC), None)
+
+
+def climb(pilot, now):
+    """Every RETRY_SEC: a mode above the running one that can be played again takes over -> the mode taken, or None."""
+    if now - pilot.climb_at < RETRY_SEC:
+        return None
+    pilot.climb_at = now
+    ms, cur = order(pilot), current(pilot)
+    for m in ms if pilot.waiting or cur not in ms else ms[:ms.index(cur)]:      # waiting: any mode of the list
+        if feasible(pilot, m, now):
+            return m
+    return None                                            # gate mode off the gate map: only its trip
 
 
 def ore_settings(pilot):
@@ -51,6 +86,8 @@ def maps(pilot, now):
         out = pilot.quest_maps or []
     elif m == 'mining':
         out = c['mining']['maps'] or start
+    elif m == 'helper':
+        out = []                                            # tasks/helper.py flies to the member itself
     else:
         out = []
     ok = [x for x in out if pilot.unsafe.get(x, 0) <= now and pilot.act.can_enter(x)]

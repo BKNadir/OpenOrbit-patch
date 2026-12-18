@@ -3,9 +3,12 @@ file the bot writes for the panel (<log folder>/pilot_status_<slot>.json). Stand
 import glob, json, os, threading, time
 
 WHEN = ('hp', 'shield', 'fight', 'big', 'always')
-# operating modes (tasks/modes.py): one at a time; a mode with nothing left to do goes on with its 'then' (stop, or another mode)
-MODES = ('hunt', 'gate', 'quest', 'mining')
+# operating modes (tasks/modes.py): one at a time. fork (user request 2026-12-18): 'modes' is the ordered list (primary, secondary,
+# tertiary): a mode that cannot be played gives way to the next one, and the bot goes back up the list as soon as a higher mode can be
+# played again (MODES.climb). 'mode' is the list's first one (older settings and the panel's summary); 'then' of before builds the list.
+MODES = ('hunt', 'gate', 'quest', 'mining', 'helper')
 THEN = ('stop', 'hunt', 'quest', 'mining')
+MAX_MODES = 3
 
 
 def _item_rules(v):
@@ -264,6 +267,12 @@ BLOCKS = {
         'repeat': ('bool', False),                 # once completed, again if the parts are complete again
         'then': ('choice', 'stop', THEN),          # the gate is done, not built, out of lives or out of reach
     },
+    'helper': {                                    # fork: Helper mode (tasks/helper.py): helps the weakest member of its group
+        'member': ('str', '', 40),                 # the pilot name to help; empty: the weakest member (level, then HP)
+        'follow_dist': ('int', 500, 150, 2000),    # kept within this distance of the member
+        'heal_pct': ('int', 70, 0, 100),           # the member's HP at or below which the repair abilities are fired at it
+        'quick_sec': ('int', 30, 5, 300),          # the member kills its target alone within this: the bot takes its attackers instead
+    },
     'mining': {                                    # Mining mode: ore only (no hunting)
         'maps': ('ints', [], 20),                  # empty: the map where the bot started
         'types': ('ints', [], 12),                 # empty: all
@@ -335,6 +344,24 @@ def _old_mode(d):
     return 'hunt'
 
 
+def _modes(v, out):
+    """The ordered mode list (at most MAX_MODES, no repeats); none given: the mode and the chain of its 'then' settings (older settings)."""
+    ms = []
+    for m in v if isinstance(v, list) else []:
+        if isinstance(m, str) and m in MODES and m not in ms:
+            ms.append(m)
+    if ms:
+        return ms[:MAX_MODES]
+    ms = [out['mode']]
+    blocks = {'gate': 'gates', 'quest': 'quests'}
+    while len(ms) < MAX_MODES and ms[-1] in blocks:
+        t = out[blocks[ms[-1]]]['then']
+        if t == 'stop' or t in ms:
+            break
+        ms.append(t)
+    return ms
+
+
 def clean(d):
     """A valid settings dict from anything (missing or wrong values take the default)."""
     d = d if isinstance(d, dict) else {}
@@ -342,6 +369,10 @@ def clean(d):
     out['mode'] = d.get('mode') if isinstance(d.get('mode'), str) and d.get('mode') in MODES else _old_mode(d)
     for name, spec in BLOCKS.items():
         out[name] = _clean_block(spec, d.get(name))
+    out['modes'] = _modes(d.get('modes'), out)
+    if isinstance(d.get('mode'), str) and d['mode'] in MODES and d['mode'] not in out['modes']:     # 'mode' changed alone (an older
+        out['modes'] = ([d['mode']] + out['modes'])[:MAX_MODES]                                      # writer): it becomes the primary
+    out['mode'] = out['modes'][0]
     profs = d.get('profiles')
     out['profiles'] = {str(n)[:40]: settings(p) for n, p in list(profs.items())[:MAX_PROFILES]
                        if str(n).strip() and isinstance(p, dict)} if isinstance(profs, dict) else {}

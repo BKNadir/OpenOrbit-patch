@@ -2,6 +2,7 @@
 quests) and builds the panel's live map (radar). Each area has its own mixin; Actions puts them together. Everything here is called under
 the world lock (an RLock: World methods that take it again are fine); none of it may be called while holding the profile's lock (not
 reentrant)."""
+from .allies import Allies
 from .base import Base
 from .combat import Combat
 from .economy import Economy
@@ -12,5 +13,5 @@ from .radar import Radar
 from .travel import Travel
 
 
-class Actions(Base, Travel, Combat, Economy, Players, Quests, Gates, Radar):
+class Actions(Base, Travel, Combat, Economy, Players, Allies, Quests, Gates, Radar):
     pass
