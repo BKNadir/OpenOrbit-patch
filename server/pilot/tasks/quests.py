@@ -92,7 +92,8 @@ def goal(pilot, s, now):
     if now < pilot.quest_block or not pilot.quest_at:
         return None
     g, act = pilot.quest_goal, pilot.act
-    if g is not None and g.get('room') and not g['sell'] and not pilot.cfg['ore']['sell'] and act.cargo_free() < 1 and not act.in_gate():
+    if (g is not None and g.get('room') and not g['sell'] and not pilot.cfg['ore']['sell'] and not pilot.cfg['cargo']['sell']
+            and act.cargo_free() < 1 and not act.in_gate()):
         pilot.note('Cargo full and selling is off: quest step set aside.')     # nothing to make room with (the Quests card's sale)
         skip(pilot, g, now)
         return None

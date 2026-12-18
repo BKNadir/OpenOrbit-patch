@@ -28,7 +28,7 @@ for b in y.bots:
 bots = [b for b in y.bots if b.saved][:3]
 assert len(bots) == 3, len(y.bots)
 
-now = time.time()
+now = time.mktime(time.localtime()[:3] + (12, 0, 0, 0, 0, -1))   # today at noon: now - d x 24 h stays on day d even across a summer time change (late in the evening it did not)
 # old totals: the bots are far ahead in total, but gained only 1,000 EP / 10 honor this week
 for i, b in enumerate(bots):
     b.k.update(ep=50_000_000 + i, honor=200_000 + i)

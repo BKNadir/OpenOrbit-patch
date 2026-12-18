@@ -31,8 +31,9 @@ def allows(pilot, what):
         g = pilot.quest_goal                                # ticked (ore.sell), sells the full cargo, cargo boxes too (a sale quest: its own)
         return (what in ('boxes', 'roam') or (what == 'hunt' and QUESTS.hunts(pilot))
                 or (what == 'harvest' and bool(g) and g['kind'] == 'ore')
-                or (what == 'sell' and bool(g) and (g['kind'] == 'ore' or g['box'] == 'cargo') and c['ore']['sell']))      # a quest's ore
-                                                    # stays unsold without the Ore card's sale (user report: refined ore sold)
+                or (what == 'sell' and (sells(c) or bool(g) and (g['kind'] == 'ore' or g['box'] == 'cargo') and c['ore']['sell'])))
+    # fork 2026-12-18 (user report: the cargo stayed full in Quests mode): a full cargo is emptied by the Pickup tab's settings; with them
+    # off, a quest's ore stays unsold without the Ore card's sale (earlier report: refined ore sold)
     if m == 'mining':
         return what in ('harvest', 'sell', 'roam')
     return False                                            # gate mode off the gate map, helper: their own errands
@@ -44,10 +45,15 @@ def order(pilot):
 
 def feasible(pilot, mode, now):
     """Whether a mode above the running one may take over now: it did not end within RETRY_SEC, and (Helper) a member to help is there.
-    Galaxy gate and Quests are tried again (they end at once by themselves when there is still nothing to play)."""
+    Galaxy gate only when one of its gates can be built or played; Quests are tried again (they end at once by themselves when there is
+    still nothing to play)."""
     if now - pilot.ended.get(mode, -1e9) < RETRY_SEC:
         return False
-    return HELPER.ward(pilot, now) is not None if mode == 'helper' else True
+    if mode == 'helper':
+        return HELPER.ward(pilot, now) is not None
+    if mode == 'gate':                                      # a gate built, ready or buildable (free energy, or uridium within the budget):
+        return pilot.act.in_gate() or any(GATES.can_build(pilot, k) for k in GATES.gate_list(pilot))   # else no try every minute
+    return True
 
 
 def next_mode(pilot, mode, now):

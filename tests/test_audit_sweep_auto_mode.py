@@ -181,7 +181,8 @@ class LiveWorld(LiveBase):
     def test_quest_mode_sells_the_cargo_only_with_the_sale_ticked(self):
         """A quest's ore goal sold every cargo ore (refined ones too) although the player had not ticked the sale."""
         g = dict(qid=1, cid=1, kind='ore', box=None, sell=False, room=True, ore=0, name='Q', maps=None)
-        self.enable(mode='quest', ore=dict(C.clean({})['ore'], sell=False))
+        off = dict(upgrade=False, sell=False, palladium=False)        # fork 2026-12-18: the Pickup tab's full-cargo settings off too
+        self.enable(mode='quest', ore=dict(C.clean({})['ore'], sell=False), cargo=off)
         self.pilot.start(self.t)
         self.pilot.quest_goal, self.pilot.quest_at = g, self.t
         self.assertFalse(MODES.allows(self.pilot, 'sell'))
@@ -190,7 +191,9 @@ class LiveWorld(LiveBase):
         self.assertIsNone(TQ.goal(self.pilot, s, self.t))
         self.assertIn((1, 1), self.pilot.quest_skip)                 # nothing can make room: set aside, with the reason
         self.assertTrue(self.noted('selling is off'))
-        self.enable(mode='quest', ore=dict(C.clean({})['ore'], sell=True))
+        self.enable(mode='quest', ore=dict(C.clean({})['ore'], sell=True), cargo=off)
+        self.assertTrue(MODES.allows(self.pilot, 'sell'))
+        self.enable(mode='quest', ore=dict(C.clean({})['ore'], sell=False), cargo=C.clean({})['cargo'])     # the defaults: emptied
         self.assertTrue(MODES.allows(self.pilot, 'sell'))
         self.enable(mode='hunt', ore=dict(C.clean({})['ore'], sell=False))
         self.pilot.set_mode('hunt')

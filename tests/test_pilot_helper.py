@@ -9,6 +9,7 @@
 """
 import sys
 import unittest
+import unittest.mock
 from pathlib import Path
 from types import SimpleNamespace as NS
 
@@ -125,6 +126,28 @@ class Order(unittest.TestCase):
         self.assertIsNone(MODES.climb(p, 230))                       # ended a moment ago
         p.climb_at = 0
         self.assertEqual(MODES.climb(p, 200 + MODES.RETRY_SEC), 'helper')
+
+
+class GateClimb(unittest.TestCase):
+    """User report 2026-12-18: Galaxy gate (primary) was tried every minute although its gate could not be built (parts missing, the
+    spin budget spent), interrupting the secondary mode each time: it is tried again only when a gate of its list can be played."""
+
+    def test_only_a_buildable_gate(self):
+        p = pilot([], modes=('gate', 'quest'))
+        p.run_mode = 'quest'
+        p.act.in_gate = lambda key=None: False
+        info = {'zeta': dict(ready=False, built=False, producible=True, energy=0, spin_price=100)}
+        p.act.gate_info = lambda k: info.get(k)
+        p.act.money = lambda cur: 10 ** 6
+        p.cfg['gates'].update(keys=['zeta'], build_budget=80)
+        p.stats = NS(get=lambda k, d=0: 80, d={'spent_uridium_build': 80})
+        from pilot.tasks import gates as GATES
+        with unittest.mock.patch.object(GATES, 'build_left', lambda pilot, price: 0):
+            self.assertFalse(MODES.feasible(p, 'gate', 1000))           # no energy, budget spent: not tried
+            info['zeta']['energy'] = 3                                   # free energy: spins possible
+            self.assertTrue(MODES.feasible(p, 'gate', 1000))
+            info['zeta'].update(energy=0, built=True)
+            self.assertTrue(MODES.feasible(p, 'gate', 1000))
 
 
 class LiveOrder(unittest.TestCase):
