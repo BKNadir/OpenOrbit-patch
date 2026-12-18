@@ -7,7 +7,8 @@ forwards them to this computer's web.py), the game and chat streams through WebS
 and :7771). Connections reach the game server from 127.0.0.1, like the multi-client's extra clients (multiplayer.add_local): a remote
 player plays a save of this server (the saves stay on the server), the same way the panel opens an extra client.
 
-  GET  /api/info                      {name, client_version, protocol, password}
+  GET  /api/info                      {name, client_version, protocol, password, plugin}
+  GET  /api/plugin                    the client plugin this server was built with (panel/plugin/OpenOrbitPatch.dll; plugin: its SHA-256)
   GET  /api/saves                     the server's saves [{id, name, pilot, level, company, ship, main, open}]
   POST /api/join  {save, password}    the save is added to the game server (POST /local/add) -> {session, uid, ongoing}
   POST /api/leave {session}           the save is released (POST /local/remove): the final state is written
@@ -33,6 +34,7 @@ if HERE not in sys.path:
 import paths as PTH          # noqa: E402
 import websocket as WS       # noqa: E402
 
+PLUGIN = os.path.join(HERE, 'panel', 'plugin', 'OpenOrbitPatch.dll')
 PROTOCOL = 1                  # version of this API: the OpenOrbit client checks it
 GAME, CHAT = ('127.0.0.1', 8081), ('127.0.0.1', 7771)
 WEB = {'web8090': 8090, 'web80': 80}
@@ -80,6 +82,15 @@ def client_version():
         import client as IST
         return IST.supported()
     except Exception:                    # noqa: BLE001
+        return ''
+
+
+def plugin_sha():
+    import hashlib
+    try:
+        with open(PLUGIN, 'rb') as fh:
+            return hashlib.sha256(fh.read()).hexdigest()
+    except OSError:
         return ''
 
 
@@ -177,6 +188,18 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def file(self, path, kind):
+        try:
+            with open(path, 'rb') as fh:
+                data = fh.read()
+        except OSError:
+            return self.reply(404, {'error': 'plugin', 'message': 'This server has no client plugin.'})
+        self.send_response(200)
+        self.send_header('Content-Type', kind)
+        self.send_header('Content-Length', str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
     def body(self):
         n = int(self.headers.get('Content-Length') or 0)
         if n > BODY_LIMIT:
@@ -193,7 +216,9 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if self.command == 'GET' and u.path == '/api/info':
                 return self.reply(200, {'name': CFG['name'], 'client_version': client_version(), 'protocol': PROTOCOL,
-                                        'password': bool(CFG['password'])})
+                                        'password': bool(CFG['password']), 'plugin': plugin_sha()})
+            if self.command == 'GET' and u.path == '/api/plugin':
+                return self.file(PLUGIN, 'application/octet-stream')
             if self.command == 'GET' and u.path == '/api/saves':
                 return self.reply(200, {'saves': saves()})
             if self.command == 'GET' and u.path == '/api/profile':

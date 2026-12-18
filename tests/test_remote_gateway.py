@@ -134,6 +134,18 @@ class Gateway(unittest.TestCase):
         self.assertEqual((saves['mdluffy']['pilot'], saves['mdluffy']['level'], saves['mdluffy']['company']), ('MDLuffy', 12, 'EIC'))
         self.assertTrue(saves['alt']['main'])
 
+    def test_plugin(self):
+        import hashlib
+        dll = os.path.join(tempfile.mkdtemp(), 'OpenOrbitPatch.dll')
+        with open(dll, 'wb') as fh:
+            fh.write(b'MZ plugin')
+        old, GW.PLUGIN = GW.PLUGIN, dll
+        try:
+            self.assertEqual(json.loads(self.call('/api/info')[1])['plugin'], hashlib.sha256(b'MZ plugin').hexdigest())
+            self.assertEqual(self.call('/api/plugin')[1], b'MZ plugin')
+        finally:
+            GW.PLUGIN = old
+
     def test_join_and_leave(self):
         self.assertEqual(self.call('/api/join', {'save': 'mdluffy', 'password': 'no'})[0], 403)
         self.assertEqual(self.call('/api/join', {'save': 'nope', 'password': 'pw'})[0], 404)
