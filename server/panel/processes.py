@@ -526,6 +526,16 @@ class Manager:
                                                                ' — multi-client' if multi else ''))
             return started
 
+    def restart_gateway(self):
+        """Fork: the remote settings changed: the gateway is stopped and, if Remote access is on and the open server is multi-session,
+        started again with the new settings (a single-player server needs PLAY again: it restarts in multi-session mode)."""
+        with self.lock:
+            s = self.servers.pop('gateway', None)
+            if s:
+                s.stop()
+            if self.running() and self.multi and self.gateway:
+                self.start_gateway(self.slot)
+
     def start_gateway(self, slot):
         """Fork: the remote gateway (server/remote_gateway.py) next to a multi-session server, when Remote access is on."""
         env_json = self.gateway(slot)

@@ -2421,8 +2421,11 @@ def h_post(path, b):
         return {'id': SAV.backup_as_new(slot_arg(b), b.get('file'), b.get('name'))}
     # ---- client and panel settings
     if path == '/api/panel_settings':
-        CFG.update({k: v for k, v in (b.get('values') or {}).items() if k != 'active_save'})
+        values = {k: v for k, v in (b.get('values') or {}).items() if k != 'active_save'}
+        CFG.update(values)
         RP.wake_up.set()                               # if the Discord Rich Presence setting changed, at once
+        if any(k.startswith('remote_') for k in values):
+            MANAGER.restart_gateway()                  # fork: Remote access takes effect at once on a multi-session server
         return api_client()
     if path == '/api/client/select':
         start = client_folder() or ROOT
