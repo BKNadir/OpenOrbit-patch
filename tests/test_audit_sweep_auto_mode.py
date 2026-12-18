@@ -194,6 +194,8 @@ class LiveWorld(LiveBase):
         self.assertTrue(MODES.allows(self.pilot, 'sell'))
         self.enable(mode='hunt', ore=dict(C.clean({})['ore'], sell=False))
         self.pilot.set_mode('hunt')
+        self.assertTrue(MODES.allows(self.pilot, 'sell'))         # fork 2026-12-18: Hunt empties a full cargo by default (Pickup tab)
+        self.enable(mode='hunt', ore=dict(C.clean({})['ore'], sell=False), cargo=dict(upgrade=False, sell=False, palladium=False))
         self.assertFalse(MODES.allows(self.pilot, 'sell'))
 
     # ------------------------------------------------------------ S11-11

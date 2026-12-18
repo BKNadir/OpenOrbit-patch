@@ -26,12 +26,13 @@ def allows(pilot, what):
         return what in ('hunt', 'boxes', 'roam')            # a gate / mode map: its waves
     m, c = current(pilot), pilot.cfg
     if m == 'hunt':
-        return what in ('hunt', 'boxes', 'roam') or (what == 'harvest' and c['ore']['harvest']) or (what == 'sell' and c['ore']['sell'])
+        return what in ('hunt', 'boxes', 'roam') or (what == 'harvest' and c['ore']['harvest']) or (what == 'sell' and sells(c))
     if m == 'quest':                                        # only a goal of aliens hunts; an ore goal harvests and, with the Ore card's sale
         g = pilot.quest_goal                                # ticked (ore.sell), sells the full cargo, cargo boxes too (a sale quest: its own)
         return (what in ('boxes', 'roam') or (what == 'hunt' and QUESTS.hunts(pilot))
                 or (what == 'harvest' and bool(g) and g['kind'] == 'ore')
-                or (what == 'sell' and bool(g) and (g['kind'] == 'ore' or g['box'] == 'cargo') and c['ore']['sell']))
+                or (what == 'sell' and bool(g) and (g['kind'] == 'ore' or g['box'] == 'cargo') and c['ore']['sell']))      # a quest's ore
+                                                    # stays unsold without the Ore card's sale (user report: refined ore sold)
     if m == 'mining':
         return what in ('harvest', 'sell', 'roam')
     return False                                            # gate mode off the gate map, helper: their own errands
@@ -66,6 +67,11 @@ def climb(pilot, now):
         if feasible(pilot, m, now):
             return m
     return None                                            # gate mode off the gate map: only its trip
+
+
+def sells(c):
+    """A full cargo is emptied (fork: the Pickup tab's cargo block; the Ore card's sale of before counts too)."""
+    return c['ore']['sell'] or c['cargo']['sell'] or c['cargo']['upgrade'] or c['cargo']['palladium']
 
 
 def ore_settings(pilot):

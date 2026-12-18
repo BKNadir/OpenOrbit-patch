@@ -68,8 +68,11 @@ const PIL_MODES = {
 };
 // fork (user request 2026-12-18): the first tab is the modes' order (primary, secondary, tertiary), then one tab per chosen mode
 // ('mode:<mode>' cards), then the shared tabs
-const PIL_TABS = [['modes', N('Modes'), 'layers'], ['combat', N('Combat'), 'play'], ['support', N('Support'), 'zap'], ['safety', N('Safety'), 'shield'],
-  ['settings', N('Settings'), 'sliders']];
+// fork (user request 2026-12-18): the P.E.T. (R.E.X. in French) has its own tab; the abilities, configs and ammo are in Combat; all the ship
+// picks up (boxes, ore, the full cargo) in Pickup
+const PIL_TABS = [['modes', N('Modes'), 'layers'], ['combat', N('Combat'), 'play'], ['pet', N('P.E.T. drone'), 'bot'], ['collect', N('Pickup'), 'box'],
+  ['safety', N('Safety'), 'shield'], ['settings', N('Settings'), 'sliders']];
+const PIL_PARTS = { laser: N('Lasers'), rocket: N('Rockets'), shield: N('Shield'), speed: N('Speed') };
 const PIL_RANKS = [N('Primary mode'), N('Secondary mode'), N('Tertiary mode')];
 const pilModes = () => (PIL.data.config.modes && PIL.data.config.modes.length ? PIL.data.config.modes : [PIL.data.config.mode || 'hunt']);
 const PIL_STATE = { off: N('Stopped'), running: N('Running'), paused: N('Paused') };
@@ -109,7 +112,8 @@ const PIL_NOTES = [N('Started in {0} mode.'), N('Stopped.'), N('Stopped: {0}'), 
   N('Laboratory upgrade not possible (the part is full): quest step set aside.'), N('Quest step made no progress for {0} minutes: set aside.'),
   N('Quest step set aside: {0}'), N('Smart Bomb: {0} aliens around.'),
   N('Too much fire ({0} aliens attacking, {1} % HP): going to a safe zone.'),
-  N('{0} mode: {1} Waiting for another mode of the list.'), N('{0} mode can be played again: switching back to it.'), N('Helping {0}.'),
+  N('{0} mode: {1} Waiting for another mode of the list.'), N('Laboratory: {0} loaded with {1} x{2}.'), N('Palladium exchanged at the 5-2 trader.'),
+  N('HM-7 trade drone bought.'), N('Cargo sold where the ship is ({0}): {1} credits.'), N('{0} mode can be played again: switching back to it.'), N('Helping {0}.'),
   N('Flying to {0} to help {1}.'), N('Repairing {0} ({1} % HP).')];
 const PIL_QKIND = { q_kill: N('aliens to destroy'), q_visit: N('a map to visit'), q_giver: N('back to the quest giver'),
   q_point: N('a point to reach'), q_travel: N('a distance to fly'), q_stay: N('time to spend on a map'), q_boxes: N('bonus boxes to collect'),
@@ -125,7 +129,7 @@ const pilMem = (k, v) => { try { if (v === undefined) return localStorage.getIte
 const pilName = s => String(s || '').replace(/^[-=[\]:.{}()\\/*\s]+|[-=[\]:.{}()\\/*\s]+$/g, '') || String(s || '?');
 // a value of a journal line: numbers formatted, reasons / modes / item ids translated, alien names cleaned
 const pilArg = a => typeof a === 'number' ? fmtN(a) : PIL_STOP[a] ? T(PIL_STOP[a]) : PIL_MODES[a] ? T(PIL_MODES[a].name) : PIL_QKIND[a] ? T(PIL_QKIND[a])
-  : /^(ammunition|ability|tech|equipment)_/.test(a) ? itemName(a) : pilName(a);
+  : PIL_PARTS[a] ? T(PIL_PARTS[a]) : /^(ammunition|ability|tech|equipment|resource)_/.test(a) ? itemName(a) : pilName(a);
 const pilModeName = k => T((PIL_MODES[k] || PIL_MODES.hunt).name);
 const pilSt = () => PIL.data?.status || {};
 // the top bar without the in-game tabs (this computer's game is closed: the other in-game pages are not open)
@@ -151,13 +155,18 @@ async function renderPilot() {
   if (S.page !== 'pilot') return;
   PIL.data = d;
   if (!PIL.data.online) {                               // this save's pilot is not in the game: the strip (its switch) and the other In-game pages' text
+    // fork (user request 2026-12-18): the settings are shown without the game too (the live map and the lists the game fills wait for it)
     const saves = pilSavesStrip(), cur = PIL.saves.find(k => k.id === PIL.slot);
-    $('#content').replaceChildren(h('div', { class: 'stack' }, saves, h('div', { class: 'card' }, h('div', { class: 'empty' },
-      h('p', null, T('Opens once you have logged in to the game.')),
-      cur && PIL.saves.length > 1 ? h('p', { class: 'small muted' }, cur.enabled ? T('Auto Mode is on for {0}: it starts flying when this save plays.', cur.name)
-        : T('Auto Mode is off for {0}.', cur.name)) : null,
-      btn(T('Refresh'), () => go('pilot'), '', 'refresh')))));
-    PIL.els = { saves };
+    if (!PIL.tab) PIL.tab = ({ support: 'pet' })[pilMem('tab')] || pilMem('tab') || 'modes';
+    const e = PIL.els = { saves, header: h('div'), cmd: h('div', { class: 'card pil-cmd' }), tabs: h('div', { class: 'seg pil-tabs' }),
+      cards: h('div', { class: 'grid pil-cards' }) };
+    $('#content').replaceChildren(h('div', { class: 'stack pil-page' }, saves, h('div', { class: 'alert info' }, icon('info'), h('div', { class: 'grow' },
+      h('div', null, T('Not in the game: the live map shows once this save plays.')),
+      cur && PIL.saves.length > 1 ? h('div', { class: 'small muted' }, cur.enabled ? T('Auto Mode is on for {0}: it starts flying when this save plays.', cur.name)
+        : T('Auto Mode is off for {0}.', cur.name)) : null), btn(T('Refresh'), () => go('pilot'), '', 'refresh')), e.cmd, e.tabs, e.cards));
+    pilTabs();
+    pilCards();
+    pilCommand();
     clearInterval(PIL.timer);
     PIL.timer = setInterval(async () => {
       if (!saves.isConnected) return clearInterval(PIL.timer);
@@ -169,7 +178,7 @@ async function renderPilot() {
     return;
   }
   if (PIL.data.status?.catalog) PIL.cat = PIL.data.status.catalog;
-  if (!PIL.tab) PIL.tab = pilMem('tab') || 'modes';           // pilTabs falls back to 'modes' if the tab is not there
+  if (!PIL.tab) PIL.tab = ({ support: 'pet' })[pilMem('tab')] || pilMem('tab') || 'modes';           // pilTabs falls back to 'modes' if the tab is not there
   const e = PIL.els = { saves: pilSavesStrip(), header: h('div'), cmd: h('div', { class: 'card pil-cmd' }), rail: h('div', { class: 'pil-rail' }),
     tabs: h('div', { class: 'seg pil-tabs' }), cards: h('div', { class: 'grid pil-cards' }) };
   PIL.journal = 0;
@@ -1192,7 +1201,7 @@ function pilBoxKinds(path, title) {
   return box;
 }
 
-PILC.push({ id: 'boxes', tab: ['mode:hunt', 'mode:quest', 'mode:gate'], order: 30, build: () => pilCard('box', T('Boxes and patrol'), null,
+PILC.push({ id: 'boxes', tab: 'collect', order: 10, build: () => pilCard('box', T('Boxes and patrol'), null,
   h('div', { class: 'row wrap', style: { gap: '14px' } },
     pilCheck('boxes.bonus', T('Bonus boxes')), pilCheck('boxes.cargo', T('Cargo boxes')), pilCheck('boxes.event', T('Event boxes'))),
   h('div', { class: 'row wrap', style: { gap: '14px', marginTop: '10px' } },
@@ -1207,11 +1216,23 @@ PILC.push({ id: 'boxes', tab: ['mode:hunt', 'mode:quest', 'mode:gate'], order: 3
 
 const pilOres = () => (PIL.cat.ores || []).map(o => [o.id, itemName(o.loot), itemSprite(o.loot) ? sprite(itemSprite(o.loot), 20) : null]);
 
-PILC.push({ id: 'ore', tab: 'mode:hunt', order: 40, build: () => pilCard('cart', T('Ore'), null,
+PILC.push({ id: 'ore', tab: 'collect', order: 20, build: () => pilCard('cart', T('Ore'), T('Hunt and Quests modes; the Mining mode has its own ore settings.'),
   pilCheck('ore.harvest', T('Harvest ore between fights')),
   pilOres().length ? pilPickSet('ore.types', pilOres()) : pilNoGame(),
-  pilFields(field(T('Ore distance'), pilNum('ore.radius', 0, 30000, 100)), field(T('Sell when free cargo at or below'), pilNum('ore.sell_free', 0, 100000, 10))),
-  pilCheck('ore.sell', T('Sell the cargo at the base when it is full, then come back'))) });
+  pilFields(field(T('Ore distance'), pilNum('ore.radius', 0, 30000, 100)), field(T('Cargo counts as full at free space'), pilNum('ore.sell_free', 0, 100000, 10)))) });
+
+// fork (user request 2026-12-18): what a full cargo becomes, in every mode that collects
+PILC.push({ id: 'cargo', tab: 'collect', order: 30, build: () => {
+  const parts = pilGet('cargo.parts') || [];
+  const part = k => h('label', { class: 'pil-check' }, h('input', { type: 'checkbox', checked: parts.includes(k), disabled: !pilGet('cargo.upgrade'),
+    onchange: e => pilSet('cargo.parts', e.target.checked ? [...parts, k] : parts.filter(x => x !== k)) }), h('span', null, T(PIL_PARTS[k])));
+  return pilCard('cart', T('Full cargo'), T('In this order: the laboratory, the Palladium, then the sale of the rest.'),
+    pilCheck('cargo.upgrade', T('First load the ore into the equipment (laboratory)'), T('The ore is refined (Prometid, Duranium, Promerium), then each part gets the best ore it takes; a part already loaded with a better ore keeps it.')),
+    h('div', { class: 'row wrap', style: { gap: '14px', marginLeft: '24px' } }, ...['laser', 'rocket', 'shield', 'speed'].map(part)),
+    pilCheck('cargo.palladium', T('Palladium to the 5-2 trader (only from the pirate maps 5-1, 5-2, 5-3)'), T('15 Palladium give 1 gate energy; what is left below 15 stays in the cargo.')),
+    pilCheck('cargo.sell', T('Then sell the rest'), T('Where the ship is with the P.E.T.\'s trader gear or an HM-7 trade drone, else at the station (then it comes back).')),
+    pilCheck('cargo.buy_trade_drone', T('Buy an HM-7 trade drone when there is none left (15,000 U)'), T('100 sales where the ship is, without flying to the station.')));
+} });
 
 // ------------------------------------------------------------ Galaxy gate mode
 // the gates to play (fork): checked ones are played one after the other, in the list's order (round and round with "play again")
@@ -1414,7 +1435,7 @@ PILC.push({ id: 'ranges', tab: 'combat', order: 20, build: () => {
 } });
 
 // ------------------------------------------------------------ Support
-PILC.push({ id: 'support', tab: 'support', order: 10, build: () => pilCard('zap', T('Abilities and technologies'),
+PILC.push({ id: 'support', tab: 'combat', order: 30, build: () => pilCard('zap', T('Abilities and technologies'),
   T('Each rule fires an ability or a technology when its condition holds, as soon as its cooldown allows.'),
   pilRuleList('support.rules', () => { const it = [...(PIL.cat.abilities || []), ...(PIL.cat.techs || [])][0]; return it ? { item: it, when: 'fight', value: 50 } : null; },
     (r, set) => {
@@ -1426,11 +1447,13 @@ PILC.push({ id: 'support', tab: 'support', order: 10, build: () => pilCard('zap'
         onchange: e => { if (e.target.value !== '') set({ value: +e.target.value }); } }) : null];
     })) });
 
-PILC.push({ id: 'pet', tab: 'support', order: 20, build: () => {
+PILC.push({ id: 'config', tab: 'combat', order: 35, build: () => pilCard('shield', T('Configurations'), null,
+  pilCheck('config_switch.enabled', T('Switch to the other config when the shield is low (if the shield it kept is fuller)')),
+  pilFields(field(T('Shield below (%)'), pilNum('config_switch.shield_pct', 0, 100)))) });
+
+PILC.push({ id: 'pet', tab: 'pet', order: 20, build: () => {
   const opts = (PIL.cat.pet_gears || []).map(g => [g.id, g.name]);
-  return pilCard('shield', T('Configuration and P.E.T.'), null,
-    pilCheck('config_switch.enabled', T('Switch to the other config when the shield is low (if the shield it kept is fuller)')),
-    pilFields(field(T('Shield below (%)'), pilNum('config_switch.shield_pct', 0, 100))),
+  return pilCard('bot', T('P.E.T.'), null,
     PIL.cat.has_pet === false ? h('p', { class: 'muted small' }, T('You have no P.E.T.')) : h('div', null,
       pilCheck('pet.enabled', T('Keep the P.E.T. out')),
       opts.length ? h('div', null,
@@ -1453,7 +1476,7 @@ PILC.push({ id: 'pet', tab: 'support', order: 20, build: () => {
       pilFields(field(T('Collector speed (x the ship)'), pilNum('pet.collect_speed', 1, 20)))));
 } });
 
-PILC.push({ id: 'supply', tab: 'support', order: 30, build: () => pilCard('cart', T('Ammo resupply'),
+PILC.push({ id: 'supply', tab: 'combat', order: 40, build: () => pilCard('cart', T('Ammo resupply'),
   T('Buy ammo when its stock falls below a threshold (silent purchase, within the budgets of the session).'),
   pilRuleList('supply.rules', () => { const a = (PIL.cat.buy_ammo || [])[0]; return a ? { loot: a, below: 1000, amount: 10000 } : null; },
     (r, set) => [

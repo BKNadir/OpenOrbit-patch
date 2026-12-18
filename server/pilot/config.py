@@ -267,6 +267,13 @@ BLOCKS = {
         'repeat': ('bool', False),                 # once completed, again if the parts are complete again
         'then': ('choice', 'stop', THEN),          # the gate is done, not built, out of lives or out of reach
     },
+    'cargo': {                                     # fork (user request 2026-12-18): a full cargo, in every mode that collects (tasks/economy.py)
+        'upgrade': ('bool', True),                 # first the laboratory: refine and load the best ore into the parts below
+        'parts': ('subset', ['laser', 'rocket', 'shield', 'speed'], ('laser', 'rocket', 'shield', 'speed')),
+        'sell': ('bool', True),                    # then sell the rest (P.E.T. trader or HM-7 where it is, else at the station)
+        'palladium': ('bool', True),               # Palladium to the 5-2 trader, only from the maps where it is collected (5-1, 5-2, 5-3)
+        'buy_trade_drone': ('bool', False),        # no HM-7 sale left: buy one (15,000 U) to sell where the ship is
+    },
     'helper': {                                    # fork: Helper mode (tasks/helper.py): helps the weakest member of its group
         'member': ('str', '', 40),                 # the pilot name to help; empty: the weakest member (level, then HP)
         'follow_dist': ('int', 500, 150, 2000),    # kept within this distance of the member
