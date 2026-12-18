@@ -3753,5 +3753,10 @@
 "Season Pass": "Season Pass",
 "Command Center": "Centrum dowodzenia",
 "Assistant": "Asystent",
-"Help": "Pomoc"
+"Help": "Pomoc",
+"Remote access": "Dostęp zdalny",
+"Play this server from another computer": "Graj na tym serwerze z innego komputera",
+"The OpenOrbit client plays this server's saves from another computer through a single port: put an HTTPS reverse proxy (SWAG, Caddy, nginx) in front of it. The server then starts in multi-session mode; changes apply at the next PLAY.": "Klient OpenOrbit gra zapisami tego serwera z innego komputera przez jeden port: umieść przed nim odwrotne proxy HTTPS (SWAG, Caddy, nginx). Serwer uruchamia się wtedy w trybie wielu sesji; zmiany obowiązują od następnego GRAJ.",
+"Server name": "Nazwa serwera",
+"Shown in the OpenOrbit client.": "Wyświetlana w kliencie OpenOrbit."
 }

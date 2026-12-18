@@ -3753,5 +3753,10 @@
 "Season Pass": "Season Pass",
 "Command Center": "Komuta Merkezi",
 "Assistant": "Asistan",
-"Help": "Yardım"
+"Help": "Yardım",
+"Remote access": "Uzaktan erişim",
+"Play this server from another computer": "Bu sunucuda başka bir bilgisayardan oyna",
+"The OpenOrbit client plays this server's saves from another computer through a single port: put an HTTPS reverse proxy (SWAG, Caddy, nginx) in front of it. The server then starts in multi-session mode; changes apply at the next PLAY.": "OpenOrbit istemcisi bu sunucunun kayıtlarını başka bir bilgisayardan tek bir port üzerinden oynar: önüne bir HTTPS ters vekil sunucu (SWAG, Caddy, nginx) koyun. Sunucu bu durumda çok oturumlu modda açılır; değişiklikler bir sonraki OYNA'da geçerli olur.",
+"Server name": "Sunucu adı",
+"Shown in the OpenOrbit client.": "OpenOrbit istemcisinde gösterilir."
 }

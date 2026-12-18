@@ -35,6 +35,12 @@ DEFAULTS = {
     'friend_last_address': '',        # Join: last address joined
     'multi_client': True,          # multi-client: with at least two saves PLAY opens the server multi-session (multi_client.py)
     'multi_client_max': 3,              # most extra clients (each client ~600 MB of memory)
+    'remote_access': False,         # fork: remote gateway (remote_gateway.py): the OpenOrbit client plays this server's saves from elsewhere
+    'remote_port': 8443,              # the gateway's port (put an HTTPS reverse proxy in front of it, or give remote_cert)
+    'remote_password': '',             # asked by the OpenOrbit client before it opens a save (empty: none)
+    'remote_name': 'OpenOrbit',          # the server's name in the OpenOrbit client
+    'remote_cert': '',               # optional certificate and key files: the gateway then speaks HTTPS itself
+    'remote_keyfile': '',
     'runner': 'auto',      # Linux and macOS: what launches the client: auto | engine | wine | proton | special (client_runner.py)
     'runner_path': '',         # the wine program, Proton folder or custom command (empty: automatic)
     'wine_prefix': '',                # Wine prefix / Proton data folder (empty: save/wine or save/proton)
@@ -55,7 +61,7 @@ CHOICES = {'window_mode': ('windowed', 'fullscreen', 'borderless'), 'when_client
            'when_window_closes': ('wait', 'close'), 'update': ('auto', 'notify', 'off'),
            'runner': ('auto', 'engine', 'wine', 'proton', 'special')}
 LIMITS = {'width': (640, 7680), 'height': (480, 4320), 'monitor': (0, 8), 'backup_count': (1, 200), 'backup_interval_min': (0, 600),
-          'friend_max': (1, 16), 'multi_client_max': (1, 8)}
+          'friend_max': (1, 16), 'multi_client_max': (1, 8), 'remote_port': (1024, 65535)}
 
 
 def clean(key, v):

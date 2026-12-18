@@ -1,0 +1,176 @@
+"""Remote gateway (server/remote_gateway.py, fork 2026-12-18): the OpenOrbit client plays on this server through one HTTP(S) port.
+
+- /api/info and /api/saves: the server's saves are listed (no accounts yet);
+- /api/join: the server password, the save is added to the game server with the management key (POST /local/add), /api/leave releases it;
+- /web8090/...: the web login is passed through with its cookies and redirects;
+- /ws/game: a WebSocket bridged to the game port, both ways (websocket.py on both ends).
+Fake game and web servers on free ports stand for game.py and web.py.
+"""
+import json, os, socket, sys, tempfile, threading, unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.error import HTTPError
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, 'server'))
+if not os.environ.get('OO_SAVE_DIR'):
+    _T = tempfile.mkdtemp(prefix='oo_gw_')
+    os.environ['OO_SAVE_DIR'], os.environ['OO_LOG_DIR'] = os.path.join(_T, 'save'), os.path.join(_T, 'logs')
+
+import remote_gateway as GW      # noqa: E402
+import websocket as WS           # noqa: E402
+
+
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):
+        return None
+
+
+OPENER = build_opener(ProxyHandler({}), _NoRedirect)
+CALLS = []
+
+
+class FakeGame(BaseHTTPRequestHandler):
+    """game.py's local management API (multiplayer.add_local / remove_local)."""
+    def log_message(self, *a):
+        pass
+
+    def do_POST(self):
+        b = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+        CALLS.append((self.path, b))
+        out = {'session': 'S' * 24, 'uid': 2100000001, 'ongoing': False} if self.path == '/local/add' else {'ok': True}
+        data = json.dumps(out).encode()
+        self.send_response(200)
+        self.send_header('Content-Length', str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+
+class FakeWeb(BaseHTTPRequestHandler):
+    """web.py: a page with a cookie, and a redirect."""
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        if self.path.startswith('/go'):
+            self.send_response(302)
+            self.send_header('Location', 'http://127.0.0.1:8090/next')
+            self.send_header('Content-Length', '0')
+            self.end_headers()
+            return
+        data = ('page %s cookie=%s' % (self.path, self.headers.get('Cookie'))).encode()
+        self.send_response(200)
+        self.send_header('Set-Cookie', 'dosid=abc')
+        self.send_header('Content-Length', str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+
+def http_server(handler):
+    s = ThreadingHTTPServer(('127.0.0.1', 0), handler)
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    return s
+
+
+def echo_server():
+    """The game port: echoes what it receives, upper-cased."""
+    ls = socket.socket()
+    ls.bind(('127.0.0.1', 0))
+    ls.listen()
+
+    def run():
+        while True:
+            c, _ = ls.accept()
+
+            def one(c=c):
+                while True:
+                    d = c.recv(4096)
+                    if not d:
+                        break
+                    c.sendall(d.upper())
+                c.close()
+            threading.Thread(target=one, daemon=True).start()
+    threading.Thread(target=run, daemon=True).start()
+    return ls.getsockname()[1]
+
+
+class Gateway(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.saves = tempfile.mkdtemp(prefix='oo_gw_saves_')
+        for slot, name, lv in (('mdluffy', 'MDLuffy', 12), ('alt', 'Alt', 3)):
+            os.makedirs(os.path.join(cls.saves, slot))
+            with open(os.path.join(cls.saves, slot, 'profile.json'), 'w') as fh:
+                json.dump({'pilot': {'userName': name, 'level': lv, 'factionId': 2}, 'ship': {'typeId': 10}}, fh)
+        os.makedirs(os.path.join(cls.saves, 'empty'))                 # no profile: not a save
+        game = http_server(FakeGame)
+        web = http_server(FakeWeb)
+        GW.GAME = ('127.0.0.1', game.server_address[1])
+        GW.CHAT = ('127.0.0.1', echo_server())
+        GW.WEB = {'web8090': web.server_address[1], 'web80': web.server_address[1]}
+        GW.configure([], env={'OO_GATEWAY': json.dumps({'port': 0, 'address': '127.0.0.1', 'key': 'K', 'password': 'pw',
+                                                         'name': 'Test', 'saves': cls.saves, 'main': 'alt'})})
+        ready = threading.Event()
+        holder = {}
+        threading.Thread(target=GW.serve, kwargs={'ready': lambda h: (holder.update(h=h), ready.set())}, daemon=True).start()
+        ready.wait(5)
+        cls.port = holder['h'].server_address[1]
+        cls.base = 'http://127.0.0.1:%d' % cls.port
+
+    def call(self, path, body=None):
+        req = Request(self.base + path, data=None if body is None else json.dumps(body).encode(), method='POST' if body is not None else 'GET')
+        try:
+            with OPENER.open(req, timeout=5) as r:
+                return r.status, r.read(), r.headers
+        except HTTPError as e:
+            return e.code, e.read(), e.headers
+
+    def test_info_and_saves(self):
+        code, data, _ = self.call('/api/info')
+        info = json.loads(data)
+        self.assertEqual((code, info['name'], info['protocol'], info['password']), (200, 'Test', GW.PROTOCOL, True))
+        saves = {s['id']: s for s in json.loads(self.call('/api/saves')[1])['saves']}
+        self.assertEqual(set(saves), {'mdluffy', 'alt'})
+        self.assertEqual((saves['mdluffy']['pilot'], saves['mdluffy']['level'], saves['mdluffy']['company']), ('MDLuffy', 12, 'EIC'))
+        self.assertTrue(saves['alt']['main'])
+
+    def test_join_and_leave(self):
+        self.assertEqual(self.call('/api/join', {'save': 'mdluffy', 'password': 'no'})[0], 403)
+        self.assertEqual(self.call('/api/join', {'save': 'nope', 'password': 'pw'})[0], 404)
+        self.assertEqual(self.call('/api/join', {'save': 'alt', 'password': 'pw'})[0], 409)     # the server's own save
+        code, data, _ = self.call('/api/join', {'save': 'mdluffy', 'password': 'pw'})
+        out = json.loads(data)
+        self.assertEqual((code, out['uid']), (200, 2100000001))
+        path, body = CALLS[-1]
+        self.assertEqual((path, body['key'], body['record']), ('/local/add', 'K', 'mdluffy'))
+        self.assertTrue(body['route'].endswith(os.path.join('mdluffy', 'profile.json')))
+        self.assertTrue(next(s for s in json.loads(self.call('/api/saves')[1])['saves'] if s['id'] == 'mdluffy')['open'])
+        prof = json.loads(self.call('/api/profile?session=' + out['session'])[1])
+        self.assertEqual(prof['profile']['pilot']['userName'], 'MDLuffy')
+        self.assertEqual(self.call('/api/leave', {'session': out['session']})[0], 200)
+        self.assertEqual(CALLS[-1][0], '/local/remove')
+        self.assertEqual(self.call('/api/leave', {'session': out['session']})[0], 404)
+
+    def test_web_login_passed_through(self):
+        req = Request(self.base + '/web8090/links.php?x=1', headers={'Cookie': 'PHPSESSID=s1'})
+        with OPENER.open(req, timeout=5) as r:
+            self.assertEqual(r.read(), b'page /links.php?x=1 cookie=PHPSESSID=s1')
+            self.assertEqual(r.headers['Set-Cookie'], 'dosid=abc')
+        code, _, headers = self.call('/web80/go')
+        self.assertEqual((code, headers['Location']), (302, 'http://127.0.0.1:8090/next'))      # not followed by the gateway
+
+    def test_websocket_bridge(self):
+        ws = WS.connect('127.0.0.1', self.port, '/ws/chat')
+        ws.send(b'hello')
+        self.assertEqual(ws.recv(), b'HELLO')
+        big = bytes(range(256)) * 400                    # 100 KB: 64-bit length, masked
+        ws.send(big)
+        got = b''
+        while len(got) < len(big):
+            got += ws.recv()
+        self.assertEqual(got, big.upper())
+        ws.close()
+
+
+if __name__ == '__main__':
+    unittest.main()

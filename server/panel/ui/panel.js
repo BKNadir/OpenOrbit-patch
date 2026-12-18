@@ -1782,8 +1782,18 @@ async function renderClient(data) {
       h('div', { class: 'help' }, T('Each client uses about 600 MB of memory and some graphics card.'))),
       h('div', { class: 'ctl' }, h('select', { class: 'input', style: { width: '90px' }, onchange: e => saveCfg({ multi_client_max: +e.target.value }) },
         [1, 2, 3, 4, 5, 6, 7, 8].map(n => h('option', { value: n, selected: cfg.multi_client_max === n }, String(n)))))));
+  const remoteCfg = h('div', { class: 'card compact' }, h('h2', null, icon('globe'), T('Remote access')),
+    h('div', { class: 'set-row' }, h('div', null, h('div', { class: 'name' }, T('Play this server from another computer')),
+      h('div', { class: 'help' }, T("The OpenOrbit client plays this server's saves from another computer through a single port: put an HTTPS reverse proxy (SWAG, Caddy, nginx) in front of it. The server then starts in multi-session mode; changes apply at the next PLAY."))),
+      h('div', { class: 'ctl' }, h('label', { class: 'switch' }, h('input', { type: 'checkbox', checked: cfg.remote_access, onchange: e => saveCfg({ remote_access: e.target.checked }) }), h('span')))),
+    h('div', { class: 'set-row' }, h('div', null, h('div', { class: 'name' }, T('Server name')), h('div', { class: 'help' }, T('Shown in the OpenOrbit client.'))),
+      h('div', { class: 'ctl' }, h('input', { class: 'input', style: { width: '180px' }, value: cfg.remote_name, onchange: e => saveCfg({ remote_name: e.target.value }) }))),
+    h('div', { class: 'set-row' }, h('div', null, h('div', { class: 'name' }, T('Port'))),
+      h('div', { class: 'ctl' }, h('input', { class: 'input mono', type: 'number', min: 1024, max: 65535, style: { width: '110px' }, value: cfg.remote_port, onchange: e => saveCfg({ remote_port: +e.target.value }) }))),
+    h('div', { class: 'set-row' }, h('div', null, h('div', { class: 'name' }, T('Password')), h('div', { class: 'help' }, T('Leave empty if there is no password'))),
+      h('div', { class: 'ctl' }, h('input', { class: 'input', type: 'password', style: { width: '180px' }, value: cfg.remote_password, onchange: e => saveCfg({ remote_password: e.target.value }) }))));
   $('#content').replaceChildren(h('div', { class: 'stack' }, h('div', { class: 'grid g2' }, folderCard, dispCard),
-    r.runner ? runnerCard(r.runner, cfg, saveCfg) : null, multiCfg, warn));
+    r.runner ? runnerCard(r.runner, cfg, saveCfg) : null, multiCfg, remoteCfg, warn));
   S.sig = S.sig || {}; S.proto = null; S.protoClient = c;
   if (dlWrap) S.timers.push(dlWatch(dlWrap, r.download, () => { toast(T('The game was downloaded and installed.'), 'ok'); renderClient(); }, { haveClient: c.valid }));
   if (yWrap) S.timers.push(patchWatch(yWrap, r.patch));

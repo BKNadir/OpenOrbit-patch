@@ -856,8 +856,21 @@ def multi_env():
 
 def multi_wanted(slot):
     """Should PLAY open the server in multi-session mode: the setting is on and there are at least two saves (the server of one with a
-    single save stays single player), or the server is already open that way with this save."""
-    return bool(CFG.get('multi_client') and len(SAV.slots()) > 1) or (MANAGER.running() and MANAGER.multi and MANAGER.slot == slot)
+    single save stays single player), or the server is already open that way with this save. Remote access (fork) needs it too."""
+    return bool(CFG.get('multi_client') and len(SAV.slots()) > 1) or bool(CFG.get('remote_access')) \
+        or (MANAGER.running() and MANAGER.multi and MANAGER.slot == slot)
+
+
+def gateway_env(slot):
+    """Fork: the remote gateway's settings (OO_GATEWAY; remote_gateway.configure) or None when Remote access is off."""
+    if not CFG.get('remote_access'):
+        return None
+    return json.dumps({'port': CFG.get('remote_port'), 'address': '0.0.0.0', 'key': FRD.key, 'password': CFG.get('remote_password'),
+                       'name': CFG.get('remote_name'), 'cert': CFG.get('remote_cert'), 'keyfile': CFG.get('remote_keyfile'),
+                       'main': slot or ''})
+
+
+MANAGER.gateway = gateway_env
 
 
 def multi_status(slots):

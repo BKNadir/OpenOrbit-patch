@@ -1,0 +1,273 @@
+"""Remote gateway: one HTTP(S) port through which the OpenOrbit client (BKNadir/OpenOrbit-client) plays on this server from another
+computer (fork, user request 2026-12-18: a server reached by its address or domain name, without a port, always over HTTPS).
+
+The game client is not changed. On the player's computer the OpenOrbit client listens on the ports the game uses (8090 and 80 for the
+web login, 8081 game, 7771 chat) and sends everything here over HTTPS: the web login pages through /web8090/ and /web80/ (this gateway
+forwards them to this computer's web.py), the game and chat streams through WebSockets (/ws/game, /ws/chat; bridged to 127.0.0.1:8081
+and :7771). Connections reach the game server from 127.0.0.1, like the multi-client's extra clients (multiplayer.add_local): a remote
+player plays a save of this server (the saves stay on the server), the same way the panel opens an extra client.
+
+  GET  /api/info                      {name, client_version, protocol, password}
+  GET  /api/saves                     the server's saves [{id, name, pilot, level, company, ship, main, open}]
+  POST /api/join  {save, password}    the save is added to the game server (POST /local/add) -> {session, uid, ongoing}
+  POST /api/leave {session}           the save is released (POST /local/remove): the final state is written
+  GET  /api/profile?session=          the profile of a joined save (the client's web login cookies are made on the server)
+  *    /web8090/<path>, /web80/<path>  the web login (web.py), passed through
+  GET  /ws/game, /ws/chat             WebSocket bridges
+
+No accounts yet: every save of the server is listed (accounts and their saves come later). An optional server password (password) is
+asked by /api/join. HTTPS: put the gateway behind a reverse proxy (SWAG, Caddy, nginx: plain HTTP inside, WebSocket upgrade allowed) or
+give it a certificate (--cert, --keyfile). The server must be open in multi-session mode (the panel does it when Remote access is on).
+
+Settings: the OO_GATEWAY environment variable (JSON: port, address, key, password, name, cert, keyfile) or the same names as --arguments.
+"""
+import json, os, re, socket, ssl, sys, threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.error import HTTPError, URLError
+from urllib.parse import parse_qs, urlparse
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+import paths as PTH          # noqa: E402
+import websocket as WS       # noqa: E402
+
+PROTOCOL = 1                  # version of this API: the OpenOrbit client checks it
+GAME, CHAT = ('127.0.0.1', 8081), ('127.0.0.1', 7771)
+WEB = {'web8090': 8090, 'web80': 80}
+
+
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):            # the web login's redirects go back to the game client as they are
+        return None
+
+
+OPENER = build_opener(ProxyHandler({}), _NoRedirect)
+BODY_LIMIT = 4 * 1024 * 1024
+HOP = {'connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'te', 'trailers', 'transfer-encoding', 'upgrade',
+       'host', 'content-length', 'accept-encoding'}
+COMPANIES = {1: 'MMO', 2: 'EIC', 3: 'VRU'}
+CFG = {'port': 8443, 'address': '0.0.0.0', 'key': None, 'password': '', 'name': 'OpenOrbit', 'cert': '', 'keyfile': '',
+       'saves': PTH.SAVES, 'main': ''}
+SESSIONS = {}                 # session -> save id (joined through this gateway)
+LOCK = threading.Lock()
+
+
+def log(text):
+    print(text, flush=True)
+
+
+def configure(argv=None, env=None):
+    d = {}
+    try:
+        d.update(json.loads((env if env is not None else os.environ).get('OO_GATEWAY') or '{}'))
+    except ValueError:
+        pass
+    for a in argv or []:
+        if a.startswith('--') and '=' in a:
+            k, v = a[2:].split('=', 1)
+            d[k] = v
+    for k in CFG:
+        if k in d and d[k] is not None:
+            CFG[k] = int(d[k]) if k == 'port' else str(d[k])
+    return CFG
+
+
+def client_version():
+    try:
+        sys.path.insert(0, os.path.join(HERE, 'panel'))
+        import client as IST
+        return IST.supported()
+    except Exception:                    # noqa: BLE001
+        return ''
+
+
+def _json(path):
+    try:
+        with open(path, encoding='utf8') as fh:
+            d = json.load(fh)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def saves():
+    """The server's saves (folders with a profile.json in the saves folder)."""
+    out = []
+    root = CFG['saves']
+    for s in sorted(os.listdir(root)) if os.path.isdir(root) else []:
+        p = os.path.join(root, s, 'profile.json')
+        if not re.fullmatch(r'[a-z0-9_]{1,40}', s) or not os.path.isfile(p):
+            continue
+        d = _json(p)
+        pl, g = d.get('pilot') or {}, d.get('ship') or {}
+        meta = _json(os.path.join(root, s, 'slot.json'))
+        with LOCK:
+            open_ = s in SESSIONS.values()
+        out.append({'id': s, 'name': meta.get('name') or s, 'pilot': pl.get('userName') or '?', 'level': pl.get('level', 1),
+                    'company': COMPANIES.get(pl.get('factionId'), '?'), 'ship': g.get('typeId'), 'main': s == CFG['main'],
+                    'open': open_})
+    return out
+
+
+def game_request(path, body):
+    """POST to the game server's local management API (multiplayer.py) with the management key -> (status, JSON)."""
+    data = json.dumps(dict(body, key=CFG['key'])).encode('utf8')
+    req = Request('http://%s:%d%s' % (GAME[0], GAME[1], path), data=data, headers={'Content-Type': 'application/json'}, method='POST')
+    try:
+        with OPENER.open(req, timeout=15) as r:
+            return r.status, json.loads(r.read().decode('utf8') or '{}')
+    except HTTPError as e:
+        try:
+            return e.code, json.loads(e.read().decode('utf8') or '{}')
+        except ValueError:
+            return e.code, {}
+    except (URLError, OSError, ValueError) as e:
+        return 502, {'error': 'game', 'message': "The game server can't be reached (%s)." % getattr(e, 'reason', e)}
+
+
+def join(body):
+    if CFG['password'] and str(body.get('password') or '') != CFG['password']:
+        return 403, {'error': 'password', 'message': 'Wrong server password.'}
+    save = str(body.get('save') or '')
+    if not any(s['id'] == save for s in saves()):
+        return 404, {'error': 'save', 'message': 'Save not found.'}
+    if save == CFG['main']:
+        return 409, {'error': 'main', 'message': "This save is played on the server's own computer."}
+    code, out = game_request('/local/add', {'record': save, 'route': os.path.join(CFG['saves'], save, 'profile.json')})
+    if code == 200:
+        with LOCK:
+            SESSIONS[out['session']] = save
+        log('remote player joined: save %s, id on the server %s' % (save, out.get('uid')))
+    return code, out
+
+
+def leave(body):
+    sid = str(body.get('session') or '')
+    with LOCK:
+        save = SESSIONS.pop(sid, None)
+    if save is None:
+        return 404, {'error': 'session', 'message': 'Unknown session.'}
+    code, out = game_request('/local/remove', {'session': sid})
+    log('remote player left: save %s (%s)' % (save, code))
+    return code, out
+
+
+def profile(sid):
+    with LOCK:
+        save = SESSIONS.get(sid)
+    if save is None:
+        return 404, {'error': 'session', 'message': 'Unknown session.'}
+    return 200, {'save': save, 'profile': _json(os.path.join(CFG['saves'], save, 'profile.json'))}
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = 'HTTP/1.1'
+    server_version = 'OpenOrbitGateway'
+
+    def log_message(self, fmt, *args):
+        pass
+
+    def reply(self, code, obj):
+        data = json.dumps(obj).encode('utf8')
+        self.send_response(code)
+        self.send_header('Content-Type', 'application/json; charset=utf-8')
+        self.send_header('Content-Length', str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def body(self):
+        n = int(self.headers.get('Content-Length') or 0)
+        if n > BODY_LIMIT:
+            raise ValueError('body too large')
+        return self.rfile.read(n) if n else b''
+
+    def route(self):
+        u = urlparse(self.path)
+        parts = u.path.lstrip('/').split('/', 1)
+        if parts[0] in WEB:
+            return self.forward(WEB[parts[0]], '/' + (parts[1] if len(parts) > 1 else '') + ('?' + u.query if u.query else ''))
+        if u.path in ('/ws/game', '/ws/chat'):
+            return self.websocket(GAME if u.path == '/ws/game' else CHAT)
+        try:
+            if self.command == 'GET' and u.path == '/api/info':
+                return self.reply(200, {'name': CFG['name'], 'client_version': client_version(), 'protocol': PROTOCOL,
+                                        'password': bool(CFG['password'])})
+            if self.command == 'GET' and u.path == '/api/saves':
+                return self.reply(200, {'saves': saves()})
+            if self.command == 'GET' and u.path == '/api/profile':
+                return self.reply(*profile((parse_qs(u.query).get('session') or [''])[0]))
+            if self.command == 'POST' and u.path in ('/api/join', '/api/leave'):
+                b = json.loads(self.body().decode('utf8') or '{}')
+                return self.reply(*(join(b) if u.path == '/api/join' else leave(b)))
+        except ValueError as e:
+            return self.reply(400, {'error': 'request', 'message': str(e)})
+        self.reply(404, {'error': 'path', 'message': 'Not found.'})
+
+    do_GET = do_POST = do_PUT = do_HEAD = route
+
+    def forward(self, port, path):
+        """The web login (web.py) on this computer, passed through: method, headers (cookies included) and body as they came."""
+        try:
+            data = self.body() if self.command in ('POST', 'PUT') else None
+        except ValueError as e:
+            return self.reply(400, {'error': 'request', 'message': str(e)})
+        headers = {k: v for k, v in self.headers.items() if k.lower() not in HOP}
+        req = Request('http://127.0.0.1:%d%s' % (port, path), data=data, headers=headers, method=self.command)
+        try:
+            r = OPENER.open(req, timeout=30)
+        except HTTPError as e:
+            r = e
+        except (URLError, OSError) as e:
+            return self.reply(502, {'error': 'web', 'message': "The web login can't be reached (%s)." % getattr(e, 'reason', e)})
+        with r:
+            content = r.read()
+            self.send_response(r.status if hasattr(r, 'status') else r.code)
+            for k, v in r.headers.items():
+                if k.lower() not in HOP:
+                    self.send_header(k, v)
+            self.send_header('Content-Length', str(len(content)))
+            self.end_headers()
+            if self.command != 'HEAD':
+                self.wfile.write(content)
+
+    def websocket(self, target):
+        key = self.headers.get('Sec-WebSocket-Key')
+        if (self.headers.get('Upgrade') or '').lower() != 'websocket' or not key:
+            return self.reply(400, {'error': 'websocket', 'message': 'WebSocket expected.'})
+        try:
+            tcp = socket.create_connection(target, timeout=10)
+        except OSError:
+            return self.reply(502, {'error': 'game', 'message': 'The game server is not open.'})
+        tcp.settimeout(None)
+        self.wfile.write(WS.handshake_response(key))
+        self.wfile.flush()
+        self.connection.settimeout(None)
+        WS.bridge(WS.WebSocket(self.connection, client=False), tcp)
+        self.close_connection = True
+
+
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+
+def serve(ready=None):
+    httpd = Server((CFG['address'], CFG['port']), Handler)
+    if CFG['cert']:
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.load_cert_chain(CFG['cert'], CFG['keyfile'] or None)
+        httpd.socket = ctx.wrap_socket(httpd.socket, server_side=True)
+    log('remote gateway: %s://%s:%d (%d saves)' % ('https' if CFG['cert'] else 'http', CFG['address'], httpd.server_address[1],
+                                                 len(saves())))
+    if ready:
+        ready(httpd)
+    httpd.serve_forever()
+
+
+if __name__ == '__main__':
+    configure(sys.argv[1:])
+    if not CFG['key']:
+        sys.exit('remote gateway: the game server management key is missing (OO_GATEWAY key)')
+    serve()

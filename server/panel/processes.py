@@ -416,6 +416,7 @@ class Manager:
         self.logs, self.log = logs, log
         self.lock = threading.RLock()
         self.servers = {}                 # name -> Process
+        self.gateway = None               # fork: the panel binds (slot) -> OO_GATEWAY JSON or None (remote access, remote_gateway.py)
         self.profile = None                  # profile path of the open servers
         self.slot = None
         self.friend = False                # the game server is open as a friend server (Host)
@@ -518,10 +519,27 @@ class Manager:
                 for n in started:
                     self.servers[n].stop()
                 raise RuntimeError(_("The servers didn't start listening within 20 seconds (check the logs)."))
+            if self.multi and self.gateway:
+                self.start_gateway(slot)
             if started:
                 self.log('servers started: %s (%s)%s' % (', '.join(started), profile, ' — friend server' if friend else
                                                                ' — multi-client' if multi else ''))
             return started
+
+    def start_gateway(self, slot):
+        """Fork: the remote gateway (server/remote_gateway.py) next to a multi-session server, when Remote access is on."""
+        env_json = self.gateway(slot)
+        s = self.servers.get('gateway')
+        if not env_json or (s and s.alive):
+            return
+        port = json.loads(env_json)['port']
+        if listening(port):
+            self.log('remote gateway: port %d is in use, not started' % port)
+            return
+        cmd = [python_exe(), '-I', os.path.join(SERVER, 'remote_gateway.py')]
+        self.servers['gateway'] = Process('gateway', cmd, os.path.join(self.logs, 'gateway_console.log'), None,
+                                          {'OO_GATEWAY': env_json}).start()
+        self.log('remote gateway started on port %d' % port)
 
     def start_guest_web(self, profile, slot, args):
         """Guest: only web.py, with arguments pointing to the friend's server (friends.py). RuntimeError if your own servers are open."""
@@ -547,7 +565,7 @@ class Manager:
 
     def stop_servers(self):
         with self.lock:
-            for name in ('game', 'web'):
+            for name in ('gateway', 'game', 'web'):
                 s = self.servers.get(name)
                 if s:
                     s.stop()
