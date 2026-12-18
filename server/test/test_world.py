@@ -325,7 +325,7 @@ def main():
         bc = next(f for t, n2, f in SENT[i:] if n2 == 'BeaconCommand')
         assert bc['repairRobotActive'] is True and bc['repairRobotLootId'] == 'equipment_extra_repbot_rep-2', bc
         hp0 = g['hitPoints']
-        assert wait_for(lambda: 'HitpointInfoCommand' in names_since(i), 6)     # in a parallel run the world loop can slow down
+        assert wait_for(lambda: 'HitpointInfoCommand' in names_since(i), 15)    # in a parallel run (2 cores) the world loop can slow down a lot
         hi = next(f for t, n2, f in SENT[i:] if n2 == 'HitpointInfoCommand')
         assert abs(hi['hitpoints'] - (hp0 + 2 * g['hitMax'] / 120)) <= 2, (hi, hp0)
         w.last_combat = time.time()          # it stops on entering combat

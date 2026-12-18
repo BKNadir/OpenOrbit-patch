@@ -56,8 +56,15 @@ def application():
         k['members']['dolgu%d' % i] = {'name': 'Dolgu%d' % i, 'uid': 9000 + i}
     third = W.new_profile('fk_third', 'Ucuncu')
     third.d['pilot']['userId'] = lead.user_id + 2
-    r = ok(KL.Clan(third, lambda s: None).handle('ApplyClanRequest', dict(clanId=cid, message='')), 'ApplyClanCommand')
-    assert not r['success'] and key(r['errorMsg']) == SHP.BASEKEY['err_clan_full']
+    import settings as SET
+    old_get = SET.get
+    SET.get = lambda k: False if k == 'clan_unlimited' else old_get(k)        # the game's limit (the fork's setting off)
+    try:
+        r = ok(KL.Clan(third, lambda s: None).handle('ApplyClanRequest', dict(clanId=cid, message='')), 'ApplyClanCommand')
+        assert not r['success'] and key(r['errorMsg']) == SHP.BASEKEY['err_clan_full']
+    finally:
+        SET.get = old_get
+    assert not KL.is_full(k)                                                  # fork default (clan_unlimited on): no limit
     # tax 0-5%
     tax = lambda t: ok(L.handle('ChangeClanTaxRequest', dict(tax=t)), 'ChangeClanTaxCommand')
     assert not tax(6)['success'] and tax(5)['success'] and k['tax'] == 5

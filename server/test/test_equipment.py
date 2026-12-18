@@ -348,7 +348,9 @@ def modules():
     assert GM.equip_allowed(pr, k, ship0) and not GM.equip_allowed(pr, k, other)
     sh = pr.add_ship(other)
     res = m.move({'items': [k], 'source': 'inventory', 'destination': 'ship', 'hangarId': pr.ship(sh)['hangarId'], 'configId': 1})
-    assert first(res, 'HangarShipMoveItemsCommand')['result'] == 0 and k not in pr.config(sid=sh).get('upgrades', [])
+    # fork (b99b12e, user request): fitting it on a ship it does not fit adds that ship to its ships, the module is fitted
+    assert first(res, 'HangarShipMoveItemsCommand')['result'] == 1 and k in pr.config(sid=sh).get('upgrades', [])
+    assert other in GM.state(pr, k)['ships'] and GM.mods(pr, other, [k])
     # recycling: the shard comes back, the item goes
     s0 = pr.resource(GM.SHARD)
     msgs = mo.handle('UnstableModuleRecycleRequest', {'itemId': k})

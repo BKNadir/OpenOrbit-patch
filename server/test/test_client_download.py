@@ -22,6 +22,11 @@ sys.path.insert(0, PANEL)
 import client_download as DL         # noqa: E402
 import client as IST         # noqa: E402
 
+if os.name != 'nt':          # Linux / macOS test run: the client's command as on Windows (Wine and Proton have test_client_runner.py)
+    sys.path.append(os.path.join(SERVER, 'panel'))
+    import client_runner as _RUN          # noqa: E402
+    _RUN.WINDOWS = True
+
 DL.cooldown = lambda k: 0.01
 DL.CHUNK_SIZE = 1 << 18                # small groups: even the fake archive opens several connections together
 TOP = 'DarkOrbit_Version1.1.114'

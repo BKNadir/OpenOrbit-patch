@@ -123,7 +123,7 @@ def calendar():
     fri = [ts(2026, 10, 16, 12), ts(2026, 10, 23, 12)]                                 # the 3rd and 4th Friday of the month
     assert [CAL.is_active('gold_booty_box', t) for t in fri] == [False, True]
     assert LOOT.BOXES['PIRATE_BOOTY_GOLD'].get('calendar') and LOOT.active('PIRATE_BOOTY_GOLD', fri[1]) and not LOOT.active('PIRATE_BOOTY_GOLD', fri[0])
-    assert CAL.period('halloween', oct15) == (ts(2026, 10, 14), ts(2026, 11, 2)) and int(CAL.time_left('halloween', oct15)) == 17 * 86400 + 12 * 3600
+    assert CAL.period('halloween', oct15) == (ts(2026, 10, 14), ts(2026, 11, 2)) and int(CAL.time_left('halloween', oct15)) == int(ts(2026, 11, 2) - oct15)     # 17 d 12 h (+1 h where summer time ends on Oct 25)
     assert CAL.active(ts(2026, 12, 24, 10)) >= {'winter'} and CAL.active(ts(2026, 2, 14, 10)) >= {'immortal_union'}
     CAL.configure(['x', '--event=agatus,winter'])
     assert {'agatus', 'winter'} <= CAL.active(ts(2026, 6, 1, 12)) and 'halloween' not in CAL.active(ts(2026, 6, 1, 12))

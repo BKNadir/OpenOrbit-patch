@@ -29,6 +29,11 @@ sys.path.insert(0, SERVER)
 sys.path.insert(0, os.path.join(SERVER, 'panel'))
 import settings as SET             # noqa: E402
 import paths as PTH          # noqa: E402
+
+if os.name != 'nt':          # Linux / macOS test run: the client's command as on Windows (Wine and Proton have test_client_runner.py)
+    sys.path.append(os.path.join(SERVER, 'panel'))
+    import client_runner as _RUN          # noqa: E402
+    _RUN.WINDOWS = True
 import event_calendar as CAL           # noqa: E402
 CAL._on = (lambda _o: lambda k, now=None: _o(k, now) and (now is not None and abs(now - __import__('time').time()) > 60 or CAL.forced(k) or 'periods' in CAL.EVENTS[k] or CAL.EVENTS[k].get('days') == list(range(7)) and not {'week_cycle', 'hours'} & set(CAL.EVENTS[k])))(CAL._on)   # tests are date-independent: --event=none does not turn off weekly events tied to a day (gg_hafta_sonu_* ...); for the current moment only forced, yearly and every-day-open ones are on (queries with an explicit date follow the calendar)
 import auction as MZ         # noqa: E402
@@ -679,6 +684,9 @@ def shortcut():
     is removed only if it is this panel's (its target is "DarkOrbit Panel.pyw"), the game's own DarkOrbit shortcut is left alone."""
     import subprocess
     import panel as PN
+    if os.name != 'nt' or not shutil.which('powershell'):                 # Windows shortcuts: PowerShell and WScript.Shell only
+        print('shortcut: skipped (Windows only)')
+        return
     d = os.path.join(TMP, 'desktop')
     os.makedirs(d)
     PN.desktop_dir = lambda: d
@@ -733,6 +741,7 @@ def runner():
         # automatic: on Linux Proton (even if Wine is installed), "proton run", data folder save/proton, Steam's folder
         progs['wine'] = os.path.join(TMP, 'wine')
         open(progs['wine'], 'w').close()
+        os.chmod(progs['wine'], 0o755)                                     # wines() wants an executable (on Linux)
         r = RUN.find(cfg)
         assert r['type'] == 'proton' and r['name'] == 'Proton - Experimental' and not r['error'] and not r['umu'], r
         cl = os.path.join(TMP, 'DarkOrbit_Version1.1.115')

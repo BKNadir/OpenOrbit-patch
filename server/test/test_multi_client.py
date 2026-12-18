@@ -34,6 +34,11 @@ import world                  # noqa: E402
 import payment as PAY            # noqa: E402
 import community as TP         # noqa: E402
 import paths as PTH          # noqa: E402
+
+if os.name != 'nt':          # Linux / macOS test run: the client's command as on Windows (Wine and Proton have test_client_runner.py)
+    sys.path.append(os.path.join(SERVER, 'panel'))
+    import client_runner as _RUN          # noqa: E402
+    _RUN.WINDOWS = True
 from player_profile import Profile     # noqa: E402
 
 assert PTH.SAVES == os.path.join(TMP, 'save', 'slots')
@@ -533,6 +538,8 @@ def panel_multi():
     c.on_exit = lambda: exits.append(1)
     MC.PR.open_client = lambda cwd, args, env, logs: procs.append(FakeProc(args, cwd)) or procs[-1]
     MC.PR.window_title = lambda pid, text: titles.append((pid, text))
+    MC.PR.close_client = lambda proc: proc.poll() is None and proc.terminate()     # the fake process (on Linux the real one would signal
+                                                                                    # the process group of a pid that is not ours)
 
     def error(fn, part):
         try:
