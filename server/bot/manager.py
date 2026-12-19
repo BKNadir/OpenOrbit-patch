@@ -23,6 +23,7 @@ from .goals import shopping as SHOP
 
 ABSTRACT_SEC = 5.0
 PVP_SEC = 10.0
+CREW_FIGHT_P = 0.25            # fork: per PvP round, a station crew member attacks an enemy crew at the same asteroid (crew_fight)
 SIGNUP_SEC = 60.0
 LOGIN_RETRY_SEC = 60.0
 VERSION = 1
@@ -576,6 +577,8 @@ class Manager(ChatEngine):
                 enemy_count = len(live) - len(companies[a.company])     # a count instead of building an enemy list for each bot (O(n^2) in big packs)
                 if not enemy_count:
                     continue
+                if self.crew_fight(a, live, now):
+                    continue
                 # on X-1/X-2, attacking another company on its own company's map is allowed; encounter probability
                 p = (0.12 if hunt else 0.006 * a.o('aggression')) * min(1.0, enemy_count / 3.0)
                 if a.r.random() >= p:
@@ -603,6 +606,21 @@ class Manager(ChatEngine):
                 result = S.encounter(a, target, self, now)
                 if result and result[0] == 'won' and result[1].k.get('quest'):
                     QU.advance(result[1], QU.KILL_PLAYERS, game_map=result[1].game_map, y=self)
+
+    def crew_fight(self, a, live, now):
+        """Fork (user request 2026-12-19): station crews of different companies at the same asteroid fight (goals/station.py), more
+        often than a chance meeting; never a clan mate, an ally or a non-aggression clan. -> whether a fight was drawn."""
+        if a.target is None or a.target.name != 'station' or a.en_route:
+            return False
+        aid = a.plan.get('asteroid')
+        from . import society as TP
+        rivals = [h for h in live if h.company != a.company and h.dead_until <= now and h.target is not None and h.target.name == 'station'
+                  and h.plan.get('asteroid') == aid and not h.en_route and not TP.same_clan(a, h)
+                  and not (a.k.get('clan') and TP.clan_relation(a, h) in (1, 2))]
+        if not rivals or a.r.random() >= CREW_FIGHT_P:
+            return False
+        S.encounter(a, a.r.choice(rivals), self, now)
+        return True
 
     # ------------------------------------------------------------ fast-forward
     def fast(self, b, seconds, now, step=900.0, pvp=False):

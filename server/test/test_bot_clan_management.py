@@ -164,6 +164,29 @@ def cbs(y, pr, k, k2):
             kamikaze_cfg['budget'] = {'cbs': 0.8, 'payment': 0.05, 'combat': 0.05}
         assert CBA.set_target(kamikaze_cfg, CBS.ASTEROIDS[aid]['name'], leader[kamikaze_cfg['id']])
     now = time.time()
+    # fork 2026-12-19: nobody of the clan at the asteroid, nothing is fitted; the leader calls members there (goal 'station')
+    for kamikaze_cfg in (k2, k):
+        CBA.race_step(y, leader[kamikaze_cfg['id']], kamikaze_cfg, pr, asteroids, now)
+    assert not any(r.get('modules') for r in (c.ast(aid).get('race') or {}).values()), c.ast(aid)
+    called = [o for o in y.bots if (o.k.get('intent') or {}).get('target') == 'station']
+    assert called and all(o.k['intent']['plan']['asteroid'] == aid for o in called), 'no member called to the asteroid'
+    from bot.goals import station as ST
+    spots = {ST.crew_spot(aid, o.k['intent']['plan']['seat'], o.k['intent']['plan']['row']) for o in called}
+    assert len(spots) == len(called)                                 # side by side, each its own spot
+    old_present = CBA.present
+    CBA.present = lambda y_, kc, a_, t: [leader[kc['id']]]           # one member of each clan there
+    try:
+        _race(y, c, k, k2, leader, pr, asteroids, aid, now)
+    finally:
+        CBA.present = old_present
+    a = c.ast(aid)
+    assert a['state'] == 'building' and a['owner'] == 'bot' and a['clan'] == k['id'] and len(a['slots']) == 10, a
+    assert all(slot_info['owner'] == '@klan:%d' % k['id'] and slot_info['module'] for slot_info in a['slots'].values())
+    assert {CBS.MODS[slot_info['module']['loot']]['center'] for s, slot_info in a['slots'].items() if int(s) <= CBS.DEFLECTOR} == {True}
+    return _after_race(y, c, k, k2, leader, pr, asteroids, aid, now)
+
+
+def _race(y, c, k, k2, leader, pr, asteroids, aid, now):
     for i in range(14):
         for kamikaze_cfg in (k2, k):
             kl = CMG.kl_of(leader[kamikaze_cfg['id']])
@@ -171,10 +194,10 @@ def cbs(y, pr, k, k2):
         now += CBS.D['install_sec'] + 1
         if c.ast(aid)['state'] != 'vacant':
             break
+
+
+def _after_race(y, c, k, k2, leader, pr, asteroids, aid, now):
     a = c.ast(aid)
-    assert a['state'] == 'building' and a['owner'] == 'bot' and a['clan'] == k['id'] and len(a['slots']) == 10, a
-    assert all(slot_info['owner'] == '@klan:%d' % k['id'] and slot_info['module'] for slot_info in a['slots'].values())
-    assert {CBS.MODS[slot_info['module']['loot']]['center'] for s, slot_info in a['slots'].items() if int(s) <= CBS.DEFLECTOR} == {True}
     stock2 = [m['loot'] for m in k2['cbs']['stock']]
     assert stock2, "the loser clan's modules did not return to stock"
     assert 'race' not in a

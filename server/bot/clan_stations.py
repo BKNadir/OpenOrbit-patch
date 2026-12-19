@@ -7,6 +7,9 @@ opened empty; the leaders of bot clans (and officers with the right to build) re
              repair module
   race       one module per asteroid every 50 s (cbs.json install_sec); progress a['race'] (the "leading clan" in the window). The first to reach 10/10
              builds (cbs.bot_build); if a player builds first or another clan wins, the modules go back to stock
+  crew       (fork, user request 2026-12-19) the modules are fitted by members at the asteroid, not from afar: the leader calls online members
+             there (goals/station.py: side by side beside it, enemy crews of another company fought); no member there, no progress; each
+             member there fits one module per install time (up to CREW_MAX); a contested asteroid gets escorts too
   growth     modules of a built station rise level by level (0-15), a destroyed satellite is repaired as the budget allows: every station is different
   defense    when a player attacks, the leader sends online members to the station (clan_orders 'git'), announcement and mass mail, grudge against the attacker
 The clan's record holds k['ksi'] = {target, plan, stock: [module], last_*}; the asteroid's record is in the shared profile (cbs.shared)."""
@@ -225,6 +228,58 @@ def to_stock(k, d):
         cbs(k)['stock'].extend(pending.values())
 
 
+CREW_MIN, CREW_MAX, ESCORTS = 2, 4, 2      # builders called to the asteroid; on a contested one, members more to cover them
+CREW_CALL_SEC = 60                         # the leader checks the crew this often
+CREW_DURATION = 1800                       # one call (the members leave when it runs out and the station is not done)
+
+
+def crew(y, k, aid):
+    """The clan's members called to the asteroid (goal 'station'), online."""
+    return [o for o in y.bots if o.k.get('clan') == k['id'] and o.online and o.target is not None and o.target.name == 'station'
+            and int(o.plan.get('asteroid') or 0) == int(aid)]
+
+
+def present(y, k, aid, now):
+    from .goals import station as ST
+    return [o for o in crew(y, k, aid) if ST.on_site(o, now)]
+
+
+def contested(a, k):
+    return any(int(c) != k['id'] and (r.get('modules') or r.get('crew')) for c, r in (a.get('race') or {}).items())
+
+
+def call_crew(y, b, k, h, aid, a, now):
+    """The leader keeps CREW_MIN..CREW_MAX builders (plus ESCORTS on a contested asteroid) on their way to or at the asteroid: online members
+    of the clan, alive, who can reach its map; the leader itself first."""
+    from . import brain as B
+    from . import catalog as K
+    s = cbs(k)
+    if now - s.get('crew_t', 0) < CREW_CALL_SEC:
+        return
+    s['crew_t'] = now
+    m = int(CB.ASTEROIDS[int(aid)]['map'])
+    have = crew(y, k, aid)
+    want = min(len(k['members']), CREW_MAX + (ESCORTS if contested(a, k) else 0))
+    want = max(want, CREW_MIN) if len(k['members']) >= CREW_MIN else want
+    seats = {int(o.plan.get('seat', 0)) for o in have}
+    with h.lock:
+        race = a.setdefault('race', {})
+        race.setdefault(str(k['id']), {'modules': [], 't': 0})
+        row = list(race).index(str(k['id']))            # every clan racing here its own row (goals/station.crew_spot)
+    pool = sorted((o for o in y.bots if o.k.get('clan') == k['id'] and o.online and o.dead_until <= now and o not in have
+                   and (o.target is None or o.target.name not in ('gate', 'mod', 'pvp_match'))
+                   and K.can_enter(m, o.company, o.level) and (o.game_map == m or K.route(o.game_map, m, o.company, o.level))),
+                  key=lambda o: (o is not b, -o.o('helpfulness')))
+    for o in pool[:max(0, want - len(have))]:
+        seat = next(i for i in range(CREW_MAX + ESCORTS + 8) if i not in seats)
+        seats.add(seat)
+        B.force(o, 'station', plan={'map': m, 'asteroid': int(aid), 'seat': seat, 'row': row, 'clan': k['id']}, pay=1.8,
+                duration=CREW_DURATION, now=now)
+    with h.lock:                                         # seen by the other clans (contested) and in the station window's race
+        a.setdefault('race', {}).setdefault(str(k['id']), {'modules': [], 't': 0})['crew'] = len(have)
+        h.dirty = True
+
+
 def race_step(y, b, k, h, asteroids, now):
     """One step at the target asteroid: fits the next module in stock if there is one (every 50 s), otherwise buys as the budget allows; builds at 10/10."""
     s = cbs(k)
@@ -247,6 +302,10 @@ def race_step(y, b, k, h, asteroids, now):
         s['plan'] = build_plan(b)
         CMG.announce(b, CMG.kl_of(b), 'clan_announce_cbs_race', station=CB.ASTEROIDS[aid]['name'], map=H.name(CB.ASTEROIDS[aid]['map']))
         b.event('cbs_target', now, station=CB.ASTEROIDS[aid]['name'])
+    call_crew(y, b, k, h, aid, a, now)
+    here = len(present(y, k, aid, now))
+    if not here:
+        return                                           # fork: nobody of the clan at the asteroid, nothing is fitted
     r = (a.get('race') or {}).get(str(k['id'])) or {'modules': [], 't': 0}
     equipped = [m['loot'] for m in r['modules']]
     s['plan'] = s.get('plan') or build_plan(b)
@@ -260,8 +319,8 @@ def race_step(y, b, k, h, asteroids, now):
             s['target'] = None
             b.event('cbs_building', now, station=CB.ASTEROIDS[int(aid)]['name'])
         return
-    if now - r.get('t', 0) < CB.D['install_sec']:
-        return
+    if now - r.get('t', 0) < CB.D['install_sec'] / min(here, CREW_MAX):
+        return                                           # each member there fits one module per install time
     loot = missing[0]
     m = next((x for x in s['stock'] if x['loot'] == loot), None)
     if m is None:

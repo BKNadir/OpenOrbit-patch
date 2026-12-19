@@ -3822,5 +3822,6 @@
 "This station belongs to the rival or another clan: dismantle it first.": "Ta stacja należy do rywala lub innego klanu: najpierw ją rozbierz.",
 "Unknown asteroid: %s": "Nieznana asteroida: %s",
 "{0} of deflector time": "{0} czasu deflektora",
-"{0}/10 modules": "{0}/10 modułów"
+"{0}/10 modules": "{0}/10 modułów",
+"At a battle station": "Przy stacji bojowej"
 }

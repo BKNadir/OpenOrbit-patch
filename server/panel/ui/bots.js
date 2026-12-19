@@ -25,7 +25,7 @@ const BT_MODES = {
 const BT_ARCHETYPE = { grinder: N('PvE grinder'), hunter: N('PvP hunter'), social: N('Social'), trader: N('Trader'), quester: N('Quester'), casual: N('Relaxed'), leader: N('Leader') };
 const BT_TARGET = { grinding: N('Farming aliens'), quest: N('Doing quests'), pvp: N('Hunting PvP'), shopping: N('Shopping'), resting: N('Resting'),
   exploring: N('Exploring'), group: N('In a group'), assist: N('Going to help'), simple: N('Farming aliens'), selling: N('Selling cargo'),
-  mod: N('In a mode'), gate: N('In a galaxy gate'), duel: N('Dueling') };
+  mod: N('In a mode'), gate: N('In a galaxy gate'), duel: N('Dueling'), station: N('At a battle station') };
 const BT_PERMS = {
   shop: [N('Shop'), N('They buy ships, lasers, generators and drones with credits and uridium.')],
   quest: [N('Quests'), N('They complete the quest chain.')],

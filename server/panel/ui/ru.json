@@ -3822,5 +3822,6 @@
 "This station belongs to the rival or another clan: dismantle it first.": "Эта станция принадлежит сопернику или другому клану: сначала разберите её.",
 "Unknown asteroid: %s": "Неизвестный астероид: %s",
 "{0} of deflector time": "{0} времени дефлектора",
-"{0}/10 modules": "{0}/10 модулей"
+"{0}/10 modules": "{0}/10 модулей",
+"At a battle station": "У боевой станции"
 }

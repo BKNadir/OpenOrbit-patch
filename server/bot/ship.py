@@ -1359,7 +1359,7 @@ def pvp_target(w, n, now):
     own = max(0.5, b.value()['power'])
     ev = H.company(w.map_id) == b.company                  # its own company's map: defends its map against an invader
     t = b.target                                           # read once (the bots thread may set it meanwhile)
-    hunt = t is not None and t.name in ('pvp', 'assist', 'duel')
+    hunt = t is not None and t.name in ('pvp', 'assist', 'duel', 'station')       # fork: a station crew fights the enemies at its asteroid
     rival = str(b.plan.get('name', '')).lower() if t is not None and t.name == 'duel' else ''
     en, ep = None, 0.0
     for uid, power, name, rel in candidates:
