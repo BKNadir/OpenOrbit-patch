@@ -968,12 +968,13 @@ class BotFixes(unittest.TestCase):
         self.assertEqual({b.k['no']: b.company for b in y.bots}, first)
 
     def test_setup_ranks_pads_to_four_names(self):
+        # fork 2026-12-19: the co-leader above the four names
         from bot import clan_management as CMG
-        for raw_names, want in (('Boss', ['Boss', 'Veteran', 'Member', 'Recruit']), ('A|B', ['A', 'B', 'Member', 'Recruit'])):
+        for raw_names, want in (('Boss', ['Second', 'Boss', 'Veteran', 'Member', 'Recruit']), ('A|B', ['Second', 'A', 'B', 'Member', 'Recruit'])):
             asked = []
             kl = NS(handle=lambda kind, d, asked=asked: asked.append(d.get('newRank')) or {})
             k = {'ranks': []}
-            with patch.object(CMG, 'raw', lambda b, key, v=raw_names: v), patch.object(CMG, 'save', lambda k: {}),                     patch.object(CMG, 'find_rank', lambda k, name: {'id': 1, 'name': name}), patch.object(CMG, 'is_successful', lambda o: True):
+            with patch.object(CMG, 'raw', lambda b, key, v=raw_names: 'Second' if key == 'clan_rank_coleader' else v), patch.object(CMG, 'save', lambda k: {}),                     patch.object(CMG, 'find_rank', lambda k, name: {'id': 1, 'name': name}), patch.object(CMG, 'is_successful', lambda o: True):
                 CMG.setup_ranks(NS(r=NS(random=lambda: 0.9), event=lambda *a, **kw: None), k, kl)
             names = [a for a in asked if a]
             self.assertEqual(names, want, raw_names)

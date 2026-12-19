@@ -89,6 +89,7 @@
   "thanks": ["valeu", "vlw", "obrigado", "brigado"],
   "going_to_help": ["indo pro {map}", "to indo {map}", "segura ai", "quantos sao?"],
   "clan_ranks": ["Oficial|Veterano|Membro|Recruta", "Comandante|Elite|Piloto|Novato", "Capitão|Tenente|Soldado|Cadete", "Sub-Líder|Sênior|Membro|Teste"],
+  "clan_rank_coleader": ["Sublíder", "Braço direito", "Vice-líder"],
   "clan_description_focus_pvp": ["{clan} [{tag}] - clã PvP, caçamos inimigos nos mapas deles", "[{tag}] {clan}: guerra, honra, pvp. sem covardes", "{clan} clã pvp ativo, o 4-x é nosso"],
   "clan_description_focus_pve": ["{clan} [{tag}] - missões e farm, crescemos juntos", "[{tag}] {clan}: pve, portões, missões. nos ajudamos", "{clan} clã tranquilo, farmamos e upamos juntos"],
   "clan_description_focus_cbs": ["nossa estação: {station}. todos defendem", "{station} é nossa, a gente segura"],

@@ -516,6 +516,7 @@
    "kaç kişiler"
   ],
   "clan_ranks": ["Subay|Kıdemli|Üye|Acemi", "Komutan|Elit|Pilot|Çaylak", "Yüzbaşı|Teğmen|Er|Acemi Er", "Başkan Yardımcısı|Kıdemli Üye|Üye|Deneme"],
+  "clan_rank_coleader": ["Lider yardımcısı", "Sağ kol", "İkinci lider"],
   "clan_description_focus_pvp": ["{clan} [{tag}] - PvP klanı. düşmanı haritasında avlarız", "[{tag}] {clan}: savaş, onur, PvP. korkak yok", "{clan} aktif PvP klanı, 4-x bizim"],
   "clan_description_focus_pve": ["{clan} [{tag}] - görev ve kasma klanı, birlikte gelişiyoruz", "[{tag}] {clan}: PvE, kapılar, görevler. yardımlaşma önce", "{clan} rahat bir klan, kasıp gelişiyoruz"],
   "clan_description_focus_cbs": ["istasyonumuz: {station}. savunmaya herkes gelir", "{station} bizim, koruyoruz"],

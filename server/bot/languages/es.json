@@ -89,6 +89,7 @@
   "thanks": ["gracias", "grax", "thx", "muchas gracias"],
   "going_to_help": ["voy para {map}", "voy {map}", "aguanta", "cuantos son?"],
   "clan_ranks": ["Oficial|Veterano|Miembro|Recluta", "Comandante|Élite|Piloto|Novato", "Capitán|Teniente|Soldado|Cadete", "Co-Líder|Senior|Miembro|Prueba"],
+  "clan_rank_coleader": ["Sublíder", "Mano derecha", "Segundo"],
   "clan_description_focus_pvp": ["{clan} [{tag}] - clan PvP, cazamos enemigos en sus mapas", "[{tag}] {clan}: guerra, honor, pvp. sin cobardes", "{clan} clan pvp activo, el 4-x es nuestro"],
   "clan_description_focus_pve": ["{clan} [{tag}] - misiones y farmeo, crecemos juntos", "[{tag}] {clan}: pve, puertas, misiones. nos ayudamos", "{clan} clan tranquilo, farmeamos y subimos juntos"],
   "clan_description_focus_cbs": ["nuestra estación: {station}. todos defienden", "{station} es nuestra, la defendemos"],

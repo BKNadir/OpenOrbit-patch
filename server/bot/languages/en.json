@@ -547,6 +547,7 @@
    "how many?"
   ],
   "clan_ranks": ["Officer|Veteran|Member|Recruit", "Commander|Elite|Pilot|Rookie", "Captain|Lieutenant|Soldier|Cadet", "Co-Leader|Senior|Member|Trial"],
+  "clan_rank_coleader": ["Co-Leader", "Deputy", "Second-in-Command"],
   "clan_description_focus_pvp": ["{clan} [{tag}] - PvP clan, we hunt enemies on their own maps", "[{tag}] {clan}: war, honor, pvp. no cowards", "{clan} active pvp clan, 4-x is ours"],
   "clan_description_focus_pve": ["{clan} [{tag}] - quests and farming, we grow together", "[{tag}] {clan}: pve, gates, quests. we help each other", "{clan} chill clan, farm and level up together"],
   "clan_description_focus_cbs": ["our station: {station}. everyone defends", "{station} is ours, we hold it"],

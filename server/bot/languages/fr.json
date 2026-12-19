@@ -89,6 +89,7 @@
   "thanks": ["merci", "mrc", "thx", "merci bcp"],
   "going_to_help": ["j'arrive sur {map}", "j'arrive {map}", "tiens bon", "ils sont combien ?"],
   "clan_ranks": ["Officier|Vétéran|Membre|Recrue", "Commandant|Élite|Pilote|Bleu", "Capitaine|Lieutenant|Soldat|Cadet", "Co-Chef|Senior|Membre|Essai"],
+  "clan_rank_coleader": ["Sous-chef", "Bras droit", "Second"],
   "clan_description_focus_pvp": ["{clan} [{tag}] - clan PvP, on chasse les ennemis sur leurs maps", "[{tag}] {clan}: guerre, honneur, pvp. pas de lâches", "{clan} clan pvp actif, la 4-x est à nous"],
   "clan_description_focus_pve": ["{clan} [{tag}] - quêtes et farm, on progresse ensemble", "[{tag}] {clan}: pve, portails, quêtes. entraide", "{clan} clan tranquille, on farm et on monte ensemble"],
   "clan_description_focus_cbs": ["notre station: {station}. tout le monde défend", "{station} est à nous, on la tient"],

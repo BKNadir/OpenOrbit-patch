@@ -67,10 +67,23 @@ def management(y):
     k, kl = found_clan(y, b, y.bots[1:9], 'Kara Kurtlar', 'KKT')
     now = time.time()
     CMG.manage(y, b, k, kl, now)
-    assert 3 <= len(k['ranks']) <= 4, k['ranks']
+    # fork 2026-12-19: the five-rank ladder, each tier with more rights than the one below, every member has a rank at once
+    assert len(k['ranks']) == 5, k['ranks']
     multiplier = {int(i): v for i, v in k['management']['rank_tier'].items()}
-    officer = next(r for r in k['ranks'] if multiplier.get(r['id']) == 0)
+    assert sorted(multiplier.values()) == [0, 1, 2, 3, 4]
+    rights = [set(next(r for r in k['ranks'] if multiplier[r['id']] == t)['rights']) for t in range(5)]
+    assert all(rights[t] > rights[t + 1] for t in range(3)) and rights[3] >= rights[4] and 'editranks' in rights[0], rights
+    officer = next(r for r in k['ranks'] if multiplier.get(r['id']) == 1)
     assert 'hiremember' in officer['rights'] and 'battle_station_build' in officer['rights']
+    assert [multiplier[r['id']] for r in k['ranks']] == [0, 1, 2, 3, 4]                  # listed from the top down
+    assert all(int(u.get('rank', 0)) in multiplier for a, u in k['members'].items() if a != k['leader']), 'a member without a rank'
+    # a drifted rank is put back, a deleted one made again
+    co = next(r for r in k['ranks'] if multiplier[r['id']] == 0)
+    kl.handle('EditClanRanksRequest', {'ranks': [{'rankId': co['id'], 'rankName': co['name'], 'rights': []}]})
+    recruit = next(r for r in k['ranks'] if multiplier[r['id']] == 4)
+    kl.handle('ClanDeleteRankRequest', {'deleteRankId': recruit['id']})
+    assert CMG.setup_ranks(b, k, kl) and len(k['ranks']) == 5 and 'editranks' in co['rights']
+    multiplier = {int(i): v for i, v in k['management']['rank_tier'].items()}
     assert k['description'] not in ('', 'PvE & quests') and len(k['description'].splitlines()) >= 2, k['description']
     assert 0 <= int(k['tax']) <= KL.MAX_TAX and k['budget'] and sum(k['budget'].values()) <= 0.9 + 1e-9
     # roles: a senior, trusted member becomes an officer, a new member a rookie (or the lowest tier)
@@ -80,7 +93,7 @@ def management(y):
     b.memory.event(u1['name'], 'i_helped', now)
     b.memory.event(u1['name'], 'friend', now)
     assert CMG.assign_roles(y, b, k, kl, now) >= 1
-    assert multiplier.get(int(k['members'][a1].get('rank', 0))) == 0, 'the senior, trusted member did not become an officer'
+    assert multiplier.get(int(k['members'][a1].get('rank', 0))) in (0, 1), 'the senior, trusted member did not become an officer'
     # with a tax request: it cannot exceed 5%
     assert not CMG.set_tax(b, k, kl, now, ratio=8) or int(k['tax']) <= KL.MAX_TAX
     # weekly payout: to the top tax payers of the period, with an announcement; the no-contribution counter grows

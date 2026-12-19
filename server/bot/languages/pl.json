@@ -89,6 +89,7 @@
   "thanks": ["dzieki", "dzk", "thx", "dziekuje"],
   "going_to_help": ["lece na {map}", "ide {map}", "trzymaj sie", "ilu ich jest?"],
   "clan_ranks": ["Oficer|Weteran|Członek|Rekrut", "Dowódca|Elita|Pilot|Świeżak", "Kapitan|Porucznik|Żołnierz|Kadet", "Zastępca|Starszy|Członek|Próba"],
+  "clan_rank_coleader": ["Zastępca", "Prawa ręka", "Wicelider"],
   "clan_description_focus_pvp": ["{clan} [{tag}] - klan PvP, polujemy wrogów na ich mapach", "[{tag}] {clan}: wojna, honor, pvp. bez tchórzy", "{clan} aktywny klan pvp, 4-x jest nasze"],
   "clan_description_focus_pve": ["{clan} [{tag}] - questy i farma, rośniemy razem", "[{tag}] {clan}: pve, bramy, questy. pomagamy sobie", "{clan} spokojny klan, farmimy i levelujemy razem"],
   "clan_description_focus_cbs": ["nasza stacja: {station}. wszyscy bronią", "{station} jest nasza, trzymamy ją"],

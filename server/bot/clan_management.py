@@ -1,6 +1,9 @@
 """Clan management (user request 2026-10-31): the bot clan leader (and officers with the right) runs the clan like a real leader.
 All of it goes through the game's clan requests (clan.Clan.handle), everything a player can do from the clan window:
-  ranks          3-4 ranks at founding (in the bot's language) and their rights; member roles: seniority, the leader's relation, level, contribution
+  ranks          (fork 2026-12-19) a ladder of five ranks kept up by the leader or a member with the right to edit ranks: co-leader,
+                 officer, veteran, member, recruit (names in the bot's language), each with more rights than the one below; a missing rank is
+                 made again, drifted rights put back. Member roles: seniority, the leader's relation, level, activity; a newcomer gets the
+                 recruit rank at once, whatever their level. In the player's clan a bot with the right only gives newcomers its lowest rank
   description    at founding and when the clan's identity changes (turned PvP, built a station, got full); refreshed now and then
   announcement   war, alliance, non-aggression, peace, payment, weekly target (clan news); mass mail during a war
   tax            0-5% depending on the budget need (it used to write 3-8% directly: the limit is clan.MAX_TAX)
@@ -17,12 +20,16 @@ from . import speech as SPC
 from . import society as T
 
 DAY = 86400
-TIER_RIGHTS = (                                   # rank tier -> its rights (0 officer ... 3 rookie)
-    ['hiremember', 'firemember', 'news', 'roundmail', 'battle_station_build', 'battle_station_replace_module',
+TIER_RIGHTS = (                                   # rank tier -> its rights (fork 2026-12-19: 0 co-leader, 1 officer, 2 veteran, 3 member, 4 recruit)
+    ['hiremember', 'firemember', 'editranks', 'news', 'roundmail', 'tax', 'diplo_start', 'diplo_end', 'diplo_war', 'battle_station_build',
+     'battle_station_replace_module', 'battle_station_deflector'],
+    ['hiremember', 'firemember', 'news', 'roundmail', 'diplo_start', 'battle_station_build', 'battle_station_replace_module',
      'battle_station_deflector'],
-    ['hiremember', 'news', 'battle_station_replace_module'],
-    [],
+    ['hiremember', 'news', 'battle_station_replace_module', 'battle_station_deflector'],
+    ['battle_station_replace_module'],
     [])
+TIERS = len(TIER_RIGHTS)
+CO_LEADER, OFFICER, VETERAN, MEMBER, RECRUIT = range(TIERS)
 INTERVALS = {'rank': 600, 'rol': 3 * 3600, 'description': 3600, 'announcement': 900, 'tax': 6 * 3600, 'budget': 6 * 3600, 'payment': 7 * DAY,
           'kick': 12 * 3600, 'handover': 12 * 3600, 'target': 5 * DAY}
 
@@ -133,47 +140,96 @@ def info_summary(k, who=None):
 
 
 # ------------------------------------------------------------------------------------------------------------ jobs
+def _tiers(k):
+    """{rank id: tier} of the clan's ladder (ranks still there). Before 2026-12-19 the ladder had four tiers (0 officer ... 3 rookie):
+    they move one tier down, under the co-leader."""
+    y = save(k)
+    if y.get('rank_tier') and y.get('rank_version', 1) < 2:
+        y['rank_tier'] = {i: int(v) + 1 for i, v in y['rank_tier'].items()}
+    y['rank_version'] = 2
+    ids = {r['id'] for r in k['ranks']}
+    return {int(i): int(v) for i, v in (y.get('rank_tier') or {}).items() if int(i) in ids}
+
+
+def _rank_names(b, k):
+    """Names for the five tiers in the bot's language, none already used by another rank of the clan."""
+    four = [a.strip() for a in (raw(b, 'clan_ranks') or 'Officer|Veteran|Member|Recruit').split('|') if a.strip()][:4]
+    four += ['Officer', 'Veteran', 'Member', 'Recruit'][len(four):]
+    names = [raw(b, 'clan_rank_coleader') or 'Co-Leader'] + four
+    taken = {r['name'].lower() for r in k['ranks']}
+    out = []
+    for n in names:
+        m, i = n, 2
+        while m.lower() in taken or m.lower() in (x.lower() for x in out):
+            m, i = '%s %d' % (n, i), i + 1
+        out.append(m[:30])
+    return out
+
+
 def setup_ranks(b, k, kl):
-    """3-4 ranks for a clan without ranks (names in the bot's language, as one set) and the rights of their tiers."""
-    if k['ranks']:
-        return False
-    names = [a.strip() for a in (raw(b, 'clan_ranks') or 'Officer|Veteran|Member|Recruit').split('|') if a.strip()][:4]
-    if len(names) < 4:
-        names += ['Officer', 'Veteran', 'Member', 'Recruit'][len(names):]
-    tiers = [0, 1, 2, 3]
-    if b.r.random() < 0.35:                               # some leaders do not open the senior rank
-        tiers.remove(1)
-    elif b.r.random() < 0.3:
-        tiers.remove(3)
-    multiplier = save(k).setdefault('rank_tier', {})
-    layout = []
-    for i in tiers:
-        out = kl.handle('ClanNewRankRequest', {'newRank': names[i]})
-        r = find_rank(k, names[i])
-        if is_successful(out) and r is not None:
-            multiplier[str(r['id'])] = i
-            layout.append({'rankId': r['id'], 'rankName': r['name'], 'rights': TIER_RIGHTS[i]})
+    """The ladder of five ranks (TIER_RIGHTS): the missing tiers are made (names in the bot's language), every tier's rights put back as
+    they should be (a rank the clan made by hand, outside the ladder, is left as it is). -> whether anything changed."""
+    tiers = _tiers(k)
+    have = set(tiers.values())
+    names = _rank_names(b, k)
+    made = []
+    for t in range(TIERS):
+        if t in have or len(k['ranks']) >= 10:
+            continue
+        before = {r['id'] for r in k['ranks']}
+        if is_successful(kl.handle('ClanNewRankRequest', {'newRank': names[t]})):
+            rid = next((r['id'] for r in k['ranks'] if r['id'] not in before), None)
+            if rid is not None:
+                tiers[rid] = t
+                made.append(names[t])
+    save(k)['rank_tier'] = {str(i): t for i, t in tiers.items()}
+    by_id = {r['id']: r for r in k['ranks']}
+    order = sorted(tiers, key=lambda i: tiers[i])
+    layout = [{'rankId': i, 'rankName': by_id[i]['name'], 'rights': TIER_RIGHTS[tiers[i]]} for i in order
+              if sorted(by_id[i]['rights']) != sorted(TIER_RIGHTS[tiers[i]])]
     if layout:
         kl.handle('EditClanRanksRequest', {'ranks': layout})
-        b.event('clan_rank', name=', '.join(d['rankName'] for d in layout))
-    return bool(layout)
+    if order and [r['id'] for r in k['ranks'] if r['id'] in tiers] != order:
+        with KL.LOCK:                                    # the clan window lists them from the top tier down
+            k['ranks'] = [by_id[i] for i in order] + [r for r in k['ranks'] if r['id'] not in tiers]
+        KL.changed(k)
+    if made:
+        b.event('clan_rank', name=', '.join(made))
+    return bool(made or layout)
 
 
-def _tier_rank(k, multiplier):
-    """The id of the rank that fits the tier (or the closest tier below it if missing); 0 if there is none."""
-    rank_cats = {int(i): int(v) for i, v in (save(k).get('rank_tier') or {}).items() if any(r['id'] == int(i) for r in k['ranks'])}
-    for t in range(multiplier, 4):
-        r = next((i for i, v in rank_cats.items() if v == t), None)
-        if r is not None:
-            return r
+def _tier_rank(k, tier):
+    """The id of the rank of that tier (or the closest one below it if missing, then above); 0 if there is none."""
+    by_tier = {}
+    for i, t in _tiers(k).items():
+        by_tier.setdefault(t, i)
+    for t in list(range(tier, TIERS)) + list(range(tier - 1, -1, -1)):
+        if t in by_tier:
+            return by_tier[t]
     return 0
 
 
+def newcomers(k, kl, rid):
+    """Members without a rank (or with one that no longer exists) get the rank rid at once, whatever their level -> how many."""
+    ids = {r['id'] for r in k['ranks']}
+    n = 0
+    for a, u in list(k['members'].items()):
+        if a == k['leader'] or int(u.get('rank', 0) or 0) in ids or not rid:
+            continue
+        if is_successful(kl.handle('EditClanMemberRequest', {'rankId': rid, 'memberId': int(u.get('uid', 0))})):
+            n += 1
+    return n
+
+
 def assign_roles(y, b, k, kl, now):
-    """Roles for members: officers (about 1/8 of the members) from among those the leader trusts most, seniors are a few days old and
-    contributing, newcomers are rookies. At most three changes per turn (so that not everyone is promoted at once)."""
-    if not save(k).get('rank_tier'):
+    """Roles for members (fork 2026-12-19, five tiers): a co-leader (one, from 6 members) the leader trusts most and who has been there a
+    week, officers (about 1/8) trusted and a few days old, veterans experienced (a few days and contributing, or well above the clan's
+    level), members active for a day, recruits the newest. Newcomers without a rank get the recruit rank at once; at most three other
+    changes per turn (so that not everyone is promoted at once)."""
+    tiers = _tiers(k)
+    if not tiers:
         return 0
+    changed = newcomers(k, kl, _tier_rank(k, RECRUIT))
     avg = sum(int(u.get('level', 1)) for u in k['members'].values()) / max(1, len(k['members']))
     points = []
     for a, u in k['members'].items():
@@ -181,20 +237,39 @@ def assign_roles(y, b, k, kl, now):
             continue
         day = seniority_days(u, now)
         rel = b.memory.relation(u.get('name', a), now)
-        p = 0.45 * min(1.0, day / 14.0) + 0.35 * rel + 0.2 * max(-1.0, min(1.0, (int(u.get('level', 1)) - avg) / 6.0))
-        points.append((p + (0.1 if u.get('contrib_period') else 0), day, rel, a, u))
+        lv = int(u.get('level', 1))
+        p = 0.45 * min(1.0, day / 14.0) + 0.35 * rel + 0.2 * max(-1.0, min(1.0, (lv - avg) / 6.0))
+        points.append((p + (0.1 if u.get('contrib_period') else 0), day, rel, lv, a, u))
     points.sort(key=lambda x: -x[0])
-    officer = max(1, len(points) // 8)
-    changed = 0
-    for i, (p, day, rel, a, u) in enumerate(points):
-        multiplier = 0 if i < officer and day >= 2 and rel >= 0.1 else 1 if day >= 5 and p >= 0.35 else 2 if day >= 1 else 3
-        rid = _tier_rank(k, multiplier)
+    officers = max(1, len(points) // 8)
+    co_leader = len(points) >= 5
+    moves = 0
+    for i, (p, day, rel, lv, a, u) in enumerate(points):
+        if co_leader and i == 0 and day >= 7 and rel >= 0.3:
+            tier = CO_LEADER
+        elif i < officers + co_leader and day >= 2 and rel >= 0.1:
+            tier = OFFICER
+        elif day >= 5 and p >= 0.35 or day >= 2 and lv >= avg + 3:
+            tier = VETERAN
+        elif day >= 1:
+            tier = MEMBER
+        else:
+            tier = RECRUIT
+        rid = _tier_rank(k, tier)
         if rid and int(u.get('rank', 0)) != rid:
             if is_successful(kl.handle('EditClanMemberRequest', {'rankId': rid, 'memberId': int(u.get('uid', 0))})):
                 changed += 1
-                if changed >= 3:
+                moves += 1
+                if moves >= 3:
                     break
     return changed
+
+
+def lowest_rank(k):
+    """The rank with the fewest rights (the last listed among equals): what a newcomer gets in a clan the bots do not run."""
+    if not k['ranks']:
+        return 0
+    return min(reversed(k['ranks']), key=lambda r: len(r.get('rights') or ()))['id']
 
 
 def write_description(b, k, kl, now, force=False):
@@ -349,7 +424,7 @@ def hand_over(y, b, k, kl, now, name=None):
     if name is None:
         if len(k['members']) < 3 or b.r.random() > 0.02 * (1.2 - b.o('ambition')) * (0.5 + b.mood['fatigue']):
             return None
-        officer = {r for r, v in (save(k).get('rank_tier') or {}).items() if v == 0}
+        officer = {str(r) for r, v in _tiers(k).items() if v <= OFFICER}
         candidates = [(str(u.get('rank', 0)) in officer, b.memory.relation(u.get('name', a), now), seniority_days(u, now), a)
                    for a, u in k['members'].items() if a != k['leader']]
         if not candidates:
@@ -390,15 +465,22 @@ def weekly_goal(b, k, kl, now):
 def manage(y, b, k, kl, now):
     """Rule-based management (from society.clan_actions, in the social turn): each job at its own interval; the leader does everything, an officer as far as their rights go."""
     leader = k['leader'] == b.name.lower()
-    if not leader and (not kl.right('news', k) or k['leader'] not in y.name_index):
+    ranks = leader or kl.right('editranks', k)            # fork: the leader, or a member with the right to edit ranks (a co-leader)
+    if not leader and k['leader'] not in y.name_index:
+        if ranks and is_due(k, 'newcomers', now, 600):     # the player's clan: its ranks stay the player's, newcomers get the lowest
+            newcomers(k, kl, lowest_rank(k))
         return                                            # an officer bot does not manage the player's clan (you are the leader)
-    if leader:
+    if ranks:
         if is_due(k, 'rank', now):
             setup_ranks(b, k, kl)
-            if not k.get('logo') and pick_logo(k):
-                KL.changed(k)                             # logo to clans.json (the panel's Clans tab)
+            newcomers(k, kl, _tier_rank(k, RECRUIT))      # a newcomer has a rank at once, whatever their level
         if is_due(k, 'rol', now):
             assign_roles(y, b, k, kl, now)
+    if not leader and not kl.right('news', k):
+        return
+    if leader:
+        if not k.get('logo') and pick_logo(k):
+            KL.changed(k)                                 # logo to clans.json (the panel's Clans tab)
         if is_due(k, 'description', now):
             write_description(b, k, kl, now)
         if is_due(k, 'budget', now) or not k.get('budget'):
