@@ -1561,7 +1561,17 @@ def payment_session(addr):
     return CURRENT
 
 
+IGNORED_443 = {}                                      # program -> when its 443 connections were last logged
+
+
 def payment_clicked(addr):
+    client, name = PAY.from_client(addr)
+    if not client:                                    # fork: another program connecting to https://127.0.0.1 is not a payment button
+        now = time.time()
+        if now - IGNORED_443.get(name, 0) >= 600:     # once every 10 minutes per program
+            IGNORED_443[name] = now
+            log('   443: connections from %s ignored (not the game client)' % name)
+        return
     s = payment_session(addr)
     if s is not None:
         s.payment_click()

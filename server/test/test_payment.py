@@ -7,7 +7,7 @@
 The commands sent are encoded with protocol.py. The real profile is not used.
 Usage: python -I test_payment.py
 """
-import json, os, socket, sys, tempfile, time
+import json, types, os, socket, sys, tempfile, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SERVER = os.path.join(HERE, '..')
@@ -167,11 +167,36 @@ def session():
     print('session: ok')
 
 
+def other_programs():
+    """Fork (user report 2026-12-19: the shop opened by itself every few seconds): only the game client's connection to 443 is a payment
+    button; another program (here: python itself on Windows) is ignored and logged once. Unknown (not Windows): counted as the client."""
+    if os.name != 'nt':
+        assert PAY.from_client(('127.0.0.1', 50000)) == (True, None)
+    import game as G
+    clicks, logs = [], []
+    old = (PAY.from_client, G.payment_session, G.log)
+    PAY.from_client = lambda addr: (False, 'Steam.exe')
+    G.payment_session = lambda addr: types.SimpleNamespace(payment_click=lambda: clicks.append(1))
+    G.log = logs.append
+    try:
+        G.IGNORED_443.clear()
+        G.payment_clicked(('127.0.0.1', 1))
+        G.payment_clicked(('127.0.0.1', 2))
+        assert clicks == [] and len(logs) == 1 and 'Steam.exe' in logs[0], logs
+        PAY.from_client = lambda addr: (True, 'DarkOrbit.exe')
+        G.payment_clicked(('127.0.0.1', 3))
+        assert clicks == [1]
+    finally:
+        PAY.from_client, G.payment_session, G.log = old
+    print('other programs: ok')
+
+
 if __name__ == '__main__':
     sys.stdout.reconfigure(encoding='utf-8')
     texts()
     listener()
     session()
+    other_programs()
     print('OK: payment buttons (443 listener, shop Extras, product and price, O7 Buy now)')
     sys.stdout.flush()
     os._exit(0)

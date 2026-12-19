@@ -140,6 +140,34 @@ def connecting_pid(addr, port):
     return None
 
 
+def process_name(pid):
+    """The executable's file name of a process (Windows; None if unknown)."""
+    if os.name != 'nt' or not pid:
+        return None
+    import ctypes
+    from ctypes import wintypes
+    k = ctypes.windll.kernel32
+    h = k.OpenProcess(0x1000, False, pid)                     # PROCESS_QUERY_LIMITED_INFORMATION
+    if not h:
+        return None
+    try:
+        buf = ctypes.create_unicode_buffer(1024)
+        n = wintypes.DWORD(len(buf))
+        if not k.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(n)):
+            return None
+        return os.path.basename(buf.value)
+    finally:
+        k.CloseHandle(h)
+
+
+def from_client(addr):
+    """Fork (user report 2026-12-19: the shop opened by itself every few seconds for the Battle Pass): another program of this computer
+    connecting to https://127.0.0.1 (443) is not a payment button. -> (is it the game client, the connecting program's name or None).
+    Unknown (not Windows, the process not found): counted as the client, as before."""
+    name = process_name(connecting_pid(addr, PORT))
+    return (name is None or name.lower() == 'darkorbit.exe'), name
+
+
 class Listener:
     """127.0.0.1:443: when the client's payment request (TLS) connects on_click(address) is called and the connection is closed (retries of the same
     click count as one). on_click is called while the connection is open: the clicking client's process is visible in the TCP table (connecting_pid). On macOS
