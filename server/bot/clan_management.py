@@ -10,6 +10,9 @@ All of it goes through the game's clan requests (clan.Clan.handle), everything a
   budget         treasury shares k['budget'] {ksi, payment, combat} (the rest is reserve): CBS if there is no station, war if at war
   payment        once a week, from the treasury to the period's top tax payers (with clan.payout_limit and a 10% cut)
   kicking        a member the leader holds a grudge against, or one with no contribution for a long time
+  money          (fork 2026-12-19) a member short of credits for what it is saving for asks the clan in clan chat (ask_money); the leader (or a
+                 member with the payout right) pays it from the treasury or says no (answer_money): trust, seniority, contribution, the
+                 treasury and the weekly payout limit decide. In a player's clan the player answers from the clan window
   handover       a leader who has lost interest leaves the clan to the officer they trust most; a clan down to one member is dissolved
 The rule-based decision comes from society.clan_actions; in Advanced mode the agent does the same jobs with tools (agent_tools.py: clan_*).
 The last times of each job are in the clan's record k['management'] (also written to clans.json)."""
@@ -393,6 +396,70 @@ def make_payout(b, k, kl, now):
     return paid
 
 
+ASK_SEC = DAY                     # a member asks the clan for money at most this often
+ASK_MIN, ASK_SHARE = 10000, 0.25    # the smallest sum asked; the most of the treasury one request may take
+ANSWER_SEC = (60, 900)            # the leader answers after this long (reading the chat, thinking it over)
+
+
+def ask_money(y, b, k, now):
+    """A member (not the leader) short of credits for what it is saving for asks the clan for the missing sum in clan chat, now and then:
+    it has been in the clan a day, it did not ask in the last ASK_SEC, the sum is at least ASK_MIN and at most ASK_SHARE of the treasury
+    -> the request or None. The request waits in k['management']['money'] for answer_money."""
+    a = b.name.lower()
+    if a == k['leader'] or a not in k['members'] or now - b.k.get('clan_ask_t', 0) < ASK_SEC:
+        return None
+    if seniority_days(k['members'][a], now) < 1 or b.r.random() > 0.08 * (0.5 + b.o('sociability')) * (1.3 - b.o('frugality')):
+        return None
+    from .goals import shopping as SHOP
+    goal = SHOP.candidate(b)[1]
+    if not goal or goal[1] != 'C':
+        return None
+    need = int(goal[2] - b.k['credits'])
+    if need < ASK_MIN or need > k['treasury'] * ASK_SHARE:
+        return None
+    b.k['clan_ask_t'] = now
+    item = str(goal[3]).rsplit('_', 1)[-1].upper()
+    r = {'name': b.name, 'amount': need, 'item': item, 't': now, 'answer_at': now + b.r.uniform(*ANSWER_SEC)}
+    with KL.LOCK:
+        save(k).setdefault('money', [])[:] = [x for x in save(k).get('money', []) if x['name'].lower() != a][-9:] + [r]
+    y.speak(b, 'clan', SPC.template(b, 'clan_money_ask', amount='{:,}'.format(need), item=item), now=now)
+    b.event('clan_money_ask', now, amount=need, item=item)
+    return r
+
+
+def answer_money(y, b, k, kl, now):
+    """The leader (or a member with the payout right) answers the members' money requests once their time has come: yes if the member is
+    trusted (no grudge), contributes or has been here a few days, and the treasury and the member's weekly payout limit allow it (the 10%
+    payout fee on top, so the member gets the sum); otherwise no, said in clan chat. Requests older than two days are dropped. -> answered."""
+    if not kl.right('payout', k):
+        return 0
+    asks = save(k).get('money') or []
+    n = 0
+    for r in list(asks):
+        if now < r.get('answer_at', 0):
+            continue
+        asks.remove(r)
+        if now - r['t'] > 2 * DAY:
+            continue
+        a, u = find_member(k, r['name'])
+        if u is None:
+            continue
+        rel = b.memory.relation(u.get('name', a), now)
+        gross = int(r['amount'] / (1 - KL.PAYOUT_FEE / 100.0)) + 1
+        trusted = rel > -0.1 and (u.get('contrib_period') or seniority_days(u, now) >= 3 or rel >= 0.3)
+        p = 0.35 + 0.4 * b.o('helpfulness') + 0.3 * rel - 0.3 * b.o('frugality') + (0.15 if u.get('contrib_period') else 0)
+        ok = (trusted and gross <= k['treasury'] * ASK_SHARE * 1.2 and gross <= KL.payout_limit(u, now) and b.r.random() < p
+              and is_successful(kl.handle('PayoutClanRequest', {'amount': gross, 'payoutUserId': int(u.get('uid', 0)),
+                                                                'reason': 'request: %s' % r.get('item', '')})))
+        y.speak(b, 'clan', SPC.template(b, 'clan_money_yes' if ok else 'clan_money_no', name=u.get('name', a),
+                                        amount='{:,}'.format(r['amount'])), now=now)
+        b.event('clan_money_paid' if ok else 'clan_money_refused', now, name=u.get('name', a), amount=r['amount'])
+        if ok:
+            b.memory.event(u.get('name', a), 'i_helped', now)
+        n += 1
+    return n
+
+
 def kick(y, b, k, kl, now, name=None):
     """Kicking: the given member, or a (bot) member the leader holds a grudge against / with no contribution for three weeks; at most one per turn."""
     if name is None:
@@ -491,6 +558,8 @@ def manage(y, b, k, kl, now):
             make_payout(b, k, kl, now)
         if is_due(k, 'kick', now):
             kick(y, b, k, kl, now)
+    if leader or kl.right('payout', k):
+        answer_money(y, b, k, kl, now)                    # fork: members' money requests (the leader pays from the treasury)
         if is_due(k, 'handover', now) and (hand_over(y, b, k, kl, now) or distribute(y, b, k, kl, now)):
             return
     from . import clan_stations as CBA

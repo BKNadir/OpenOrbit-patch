@@ -517,6 +517,8 @@ def clan_actions(y, b, now):
         b.k['clan'] = k['id']
         b.event('joined_clan', now, clan=k['name'])
     pay_tax(b, k)
+    from . import clan_management as CMG
+    CMG.ask_money(y, b, k, now)                          # fork: short of credits for its goal, it asks the clan (the leader pays)
     kl = KL.Clan(p, log=y.log)
     if kl.right('hiremember', k):
         for bs in list(k.get('applications', [])):

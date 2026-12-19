@@ -288,9 +288,40 @@ def combat(y, pr, k, c, aid):
     print('CBS: the bot station shoots the player, reward on destruction, defense call, destroyed modules to stock: ok')
 
 
+def money(y, k, kl):
+    """Fork 2026-12-19: a member short of credits for its goal asks the clan in clan chat, the leader pays it from the treasury."""
+    from unittest.mock import patch
+    from bot.goals import shopping as SHOP
+    b = next(o for o in y.bots if o.name.lower() == k['leader'])
+    o = next(x for x in y.bots if x.name.lower() in k['members'] and x.name.lower() != k['leader'])
+    said = []
+    old_speak = y.speak
+    y.speak = lambda bot, channel, text, **kw: said.append((bot.name, channel, text))
+    now = time.time()
+    with KL.LOCK:
+        k['treasury'] = 50000000
+        k['members'][o.name.lower()]['joined'] = KL.stamp(now - 10 * DAY)
+    o.k['credits'], o.k['clan_ask_t'] = 1000, 0
+    b.memory.event(o.name, 'friend', now)
+    with patch.object(SHOP, 'candidate', lambda bot: (None, (1.0, 'C', 501000, 'equipment_weapon_laser_lf-4'))), \
+            patch.object(o.r, 'random', lambda: 0.0):
+        r = CMG.ask_money(y, o, k, now)
+    assert r and r['amount'] == 500000 and said and said[-1][1] == 'clan', (r, said)
+    assert CMG.ask_money(y, o, k, now + 60) is None                          # once a day
+    t0, c0 = k['treasury'], o.k['credits']
+    with patch.object(b.r, 'random', lambda: 0.0):
+        assert CMG.answer_money(y, b, k, kl, now + 1000) == 1
+    TB.update(o)
+    assert k['treasury'] < t0 and o.k['credits'] >= c0 + 500000, (k['treasury'], t0, o.k['credits'], c0)
+    assert not CMG.save(k).get('money')
+    y.speak = old_speak
+    print('money: a member asks, the leader pays from the treasury: ok')
+
+
 def main():
     pr, y = rate()
     k, kl, k2, kl2 = management(y)
+    money(y, k, kl)
     logos(y, k, k2)
     tools(y, k)
     c, aid = cbs(y, pr, k, k2)
