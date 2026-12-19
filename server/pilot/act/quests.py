@@ -327,7 +327,9 @@ class Quests:
         if companies and all(x == me for x in companies):
             return None
         maps = on or [x for x in self.pvp_maps(companies) if self.reach(x)]
-        return dict(out, kind='pvp', maps=maps or None, pvp=companies)
+        if not maps:
+            return None             # fork: no map with an enemy pilot the hero can attack now (players.pvp_idle): another step meanwhile
+        return dict(out, kind='pvp', maps=maps, pvp=companies)
 
     def craftable(self, recipes, need):
         """An Assembly recipe of the list (empty: any) whose materials for one build are at hand -> its key or None."""

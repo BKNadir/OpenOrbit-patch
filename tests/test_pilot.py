@@ -778,6 +778,13 @@ class QuestReach(QuestMode):
         self.assertIsNone(act.cond_goal(cond(1, 28, 3, ['0', '0'])['condition']))           # no player bots: nobody to fight
         old, MGR.ACTIVE = MGR.ACTIVE, SimpleNamespace(on_map={}, now=time.time())
         self.addCleanup(lambda: setattr(MGR, 'ACTIVE', old))
+        self.assertIsNone(act.cond_goal(cond(1, 28, 3, ['0', '1', '2'])['condition']))     # fork: no enemy pilot online: another step
+        MGR.ACTIVE.on_map = {act.map_id(): [SimpleNamespace(company=2, dead_until=0)]}
+        g = act.cond_goal(cond(1, 28, 3, ['0', '1', '2'])['condition'])
+        self.assertEqual(g['maps'], [act.map_id()])
+        act.pvp_skip = {act.map_id(): time.time() + 60}                                     # set aside (players.pvp_idle): no map
+        self.assertIsNone(act.cond_goal(cond(1, 28, 3, ['0', '1', '2'])['condition']))
+        act.pvp_skip = {}
         g = act.cond_goal(cond(1, 28, 3, ['0', '1', '2'])['condition'])
         self.assertEqual((g['kind'], g['pvp']), ('pvp', ['2']))
         self.assertIsNone(act.cond_goal(cond(1, 28, 3, ['0', '1', '1'])['condition']))      # only its own company: no
