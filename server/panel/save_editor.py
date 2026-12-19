@@ -9,6 +9,8 @@ change directly in the profile.
       the editor's view; if an original profile is given, a summary of the differences from it
   python -I save_editor.py apply <profile.json> <operations JSON> [<original profile.json>]
       apply the operations in order, save -> view (operations: OPS)
+  python -I save_editor.py cbs <profile.json>   /   cbs_apply <profile.json> <operations JSON>
+      the Battle Stations section of the World Editor (fork): the save's stations and station modules, station operations (CBS_OPS)
   python -I save_editor.py info
       each item's hint lines (values, bonuses, ships, upgrade, sale; info())
   python -I save_editor.py catalog
@@ -607,6 +609,8 @@ def appearance(pr, m, original=None):
         'inventory': inventory, 'ammunition': ammo, 'ores': ores,
         'sources': [[l, int(n)] for l, n in sorted(p.d.get('other_items', {}).items()) if isinstance(n, (int, float))],
         'cbs_modules': cbs_modules(p),
+        'cbs_stations': cbs_stations(p),
+        'cbs_types': cbs_types(),
         'boosters': boosters,
         'quests': {'active': len(quests.get('active', {})), 'done': len(quests.get('done', []))},
         # CPUs that work with uses (Jump CPU, Cloak ...): lootId -> [remaining, uses of one refill]; uses per lootId (extras.py)
@@ -1220,12 +1224,16 @@ def cbs_modules(p):
     station are in that list too and are left out here), by kind and level: [{loot, name, level, ids}] (tester report 2026-12-11: they
     were not in the editor)."""
     import cbs as CBS
-    gr = {}
+    gr, damaged = {}, []
     fitted = _cbs_fitted(p)
     for iid, x in ((p.d.get('cbs') or {}).get('modules') or {}).items():
         if isinstance(x, dict) and x.get('loot') and str(iid) not in fitted:
             gr.setdefault((x['loot'], int(x.get('level', 0))), []).append(int(iid))
-    return [dict(loot=l, name=CBS.MODS.get(l, {}).get('name', l), level=lv, ids=sorted(ids)) for (l, lv), ids in
+            if x['loot'] in CBS.MODS and int(x.get('hp', 0)) < CBS.hp_max(dict(x)):
+                damaged.append(int(iid))
+    return [dict(loot=l, name=CBS.MODS.get(l, {}).get('name', l), level=lv, ids=sorted(ids), damaged=sorted(set(ids) & set(damaged)),
+                 center=bool(CBS.MODS.get(l, {}).get('center')), type=CBS.MODS.get(l, {}).get('type'))
+            for (l, lv), ids in
             sorted(gr.items(), key=lambda kv: (CBS.MODS.get(kv[0][0], {}).get('name', kv[0][0]), kv[0][1]))]
 
 
@@ -1235,6 +1243,280 @@ def op_remove_cbs(pr, m, o):
     fitted = _cbs_fitted(pr)                       # a fitted module stays: its station slot would point at nothing
     gone = sum(1 for i in o.get('ids') or [] if str(int(i)) not in fitted and mods.pop(str(int(i)), None) is not None)
     NOTES.append({'kind': 'remove', 'count': gone})
+    pr.dirty = True
+
+
+# ------------------------------------------------------------------ Clan Battle Stations (fork, user request 2026-12-19)
+# The stations of this save (profile cbs.asteroids; in a save that hosted a multiplayer server the shared record, its slots holding the
+# module itself with its owner) and the modules of its inventory (cbs.modules): fitting, building, dismantling, deflector, repair, levels.
+def _cbs(pr):
+    d = pr.d.setdefault('cbs', {})
+    for k, v in (('modules', {}), ('asteroids', {}), ('daily', []), ('stats', {}), ('order', 0)):
+        d.setdefault(k, v)
+    return d
+
+
+def _cbs_full(mod):
+    """A module at full HP and shield for its level (the panel's CBS HP multiplier, cbs.hp_max)."""
+    import cbs as CBS
+    mod.pop('maximum', None)
+    mod.pop('cbs', None)
+    hp = CBS.hp_max(mod)
+    mod.update(hp=hp, shield=min(2 ** 31 - 1, int(hp * CBS.D['shield_ratio'])))
+    return mod
+
+
+def _cbs_slot_module(d, y):
+    """The module in a station slot: the shared record's own copy, a rival's row, or the inventory's instance."""
+    if isinstance(y.get('module'), dict):
+        return y['module']
+    if 'loot' in y:
+        return y
+    return (d.get('modules') or {}).get(str(y.get('iid')))
+
+
+def _cbs_mine(pr, d, a):
+    """The save's own station (not the virtual rival, not another clan's in a shared record)."""
+    if a.get('owner') == 'rival':
+        return False
+    if not d.get('shared'):
+        return True
+    cid = int(pr.d['pilot'].get('clanId') or 0)
+    return a.get('clan') in (None, cid) or all(y.get('owner') in (None, _me(pr)) for y in (a.get('slots') or {}).values())
+
+
+def _me(pr):
+    return str(pr.d['pilot'].get('userName', '')).strip().lower()
+
+
+def _cbs_back(pr, d, y):
+    """A fitted module back to the inventory (whole, not destroyed); in a shared record another pilot's goes to their pending modules."""
+    mod = y.get('module')
+    if isinstance(mod, dict):
+        if y.get('placeholder'):
+            return
+        owner = y.get('owner') or _me(pr)
+        if owner == _me(pr):
+            d['modules'][str(y['iid'])] = mod
+        else:
+            d.setdefault('pending', {}).setdefault(owner, {})[str(y['iid'])] = mod
+    # single player: the instance never left cbs.modules
+
+
+def cbs_stations(pr):
+    """Every asteroid of the data (cbs.json): state, owner, deflector, slots -> [{...}]."""
+    import cbs as CBS
+    import map_links as H
+    d = pr.d.get('cbs') or {}
+    store, now, out = d.get('asteroids') or {}, time.time(), []
+    for uid in sorted(CBS.ASTEROIDS):
+        info = CBS.ASTEROIDS[uid]
+        a = store.get(str(uid)) or {}
+        df = a.get('deflector') or {}
+        slots = []
+        for s in range(CBS.SLOTS):
+            y = (a.get('slots') or {}).get(str(s))
+            mod = _cbs_slot_module(d, y) if isinstance(y, dict) else None
+            if mod and mod.get('loot') in CBS.MODS:
+                top = CBS.hp_max(dict(mod))
+                slots.append(dict(slot=s, id=int(y.get('iid') or 0), loot=mod['loot'], name=CBS.MODS[mod['loot']]['name'], level=int(mod.get('level', 0)),
+                                  hp=int(mod.get('hp', 0)), max_hp=int(top), owner=y.get('owner_name') or '',
+                                  installing=max(0, int(y.get('install_end', 0) - now))))
+            else:
+                slots.append(dict(slot=s))
+        owner = 'rival' if a.get('owner') == 'rival' else ('mine' if _cbs_mine(pr, d, a) else 'other')
+        out.append(dict(uid=uid, name=info['name'], map=H.name(int(info['map'])), state=a.get('state', 'vacant'), owner=owner,
+                        rival=a.get('rival') if a.get('owner') == 'rival' else (a.get('rival') or ''),
+                        rival_progress=round(float(a.get('rival_progress') or 0), 3) if a.get('owner') != 'rival' else 0,
+                        clan=a.get('clan'), build_left=max(0, int(a.get('build_end', 0) - now)) if a.get('state') == 'building' else 0,
+                        deflector=bool(df.get('on')), deflector_sec=int(df.get('sec', 0)), deflector_max=int(CBS.D['deflector_max_sec']),
+                        founded=a.get('founded'), slots=slots))
+    return out
+
+
+def cbs_types():
+    """The module kinds: [{loot, name, center, kind (hull, deflector, satellite), max_count, levels}] for the add and fit windows."""
+    import cbs as CBS
+    return [dict(loot=l, name=x['name'], category=x['category'], kind='hull' if x['type'] == 2 else 'deflector' if x['center'] else 'satellite',
+                 max_count=x['max_count'], levels=len(x['hp'])) for l, x in CBS.MODS.items()]
+
+
+def _cbs_asteroid(pr, d, o, mine=True):
+    import cbs as CBS
+    uid = _int(o.get('asteroid'), 1, 10 ** 6)
+    if uid not in CBS.ASTEROIDS:
+        raise ValueError('Unknown asteroid: %s', str(uid))
+    a = d['asteroids'].setdefault(str(uid), {})
+    a.setdefault('state', 'vacant')
+    a.setdefault('slots', {})
+    a.setdefault('deflector', {'on': False, 'sec': 0.0, 'closed_until': 0.0, 'last': time.time()})
+    if mine and a.get('state') != 'vacant' and not _cbs_mine(pr, d, a):
+        raise ValueError("This station belongs to the rival or another clan: dismantle it first.")
+    return uid, a
+
+
+def _cbs_bump(a):
+    a['version'] = a.get('version', 0) + 1
+
+
+def op_cbs_add(pr, m, o):
+    """New station modules in the inventory: lootId, level (0-15), count."""
+    import cbs as CBS
+    loot = str(o.get('lootId') or '')
+    if loot not in CBS.MODS:
+        raise ValueError('Unknown item: %s', loot)
+    d = _cbs(pr)
+    lv = _int(o.get('level', 0), 0, len(CBS.MODS[loot]['hp']) - 1)
+    n = _int(o.get('count', 1), 1, 1000)
+    for _ in range(n):
+        d['order'] = int(d.get('order', 0)) + 1
+        d['modules'][str(CBS.ITEM_BASE + d['order'])] = _cbs_full(dict(loot=loot, level=lv))
+    NOTES.append({'kind': 'give', 'count': n})
+    pr.dirty = True
+
+
+def _cbs_find(d, ids):
+    """Modules by id, in the inventory or fitted on a station of this save -> [module dict]."""
+    want, out = {str(int(i)) for i in ids or []}, []
+    for i in want:
+        if i in d['modules']:
+            out.append(d['modules'][i])
+    for a in d['asteroids'].values():
+        for y in (a.get('slots') or {}).values():
+            if isinstance(y, dict) and str(y.get('iid')) in want and isinstance(y.get('module'), dict):
+                out.append(y['module'])
+    return out
+
+
+def op_cbs_level(pr, m, o):
+    """Station modules to a level (0-15), at full HP for it."""
+    import cbs as CBS
+    d = _cbs(pr)
+    for mod in _cbs_find(d, o.get('ids')):
+        if mod.get('loot') in CBS.MODS:
+            mod['level'] = _int(o.get('level', 0), 0, len(CBS.MODS[mod['loot']]['hp']) - 1)
+            _cbs_full(mod)
+    for a in d['asteroids'].values():
+        _cbs_bump(a)
+    pr.dirty = True
+
+
+def op_cbs_repair(pr, m, o):
+    """Station modules at full HP and shield: the ids given, or every module of the save (all)."""
+    d = _cbs(pr)
+    mods = list(d['modules'].values()) + [y['module'] for a in d['asteroids'].values() for y in (a.get('slots') or {}).values()
+                                          if isinstance(y, dict) and isinstance(y.get('module'), dict)] if o.get('all') \
+        else _cbs_find(d, o.get('ids'))
+    for mod in mods:
+        if isinstance(mod, dict) and mod.get('loot'):
+            _cbs_full(mod)
+    for a in d['asteroids'].values():
+        _cbs_bump(a)
+    pr.dirty = True
+
+
+def op_cbs_fit(pr, m, o):
+    """A module of the inventory into a station slot (asteroid, slot 0 Hull, 1 Deflector, 2-9 satellites, id), installed at once; the
+    module that was there goes back to the inventory. The game's rules: the slot's kind, how many of one kind a station takes."""
+    import cbs as CBS
+    d = _cbs(pr)
+    uid, a = _cbs_asteroid(pr, d, o)
+    if a.get('owner') == 'rival' or (a.get('state') != 'vacant' and not _cbs_mine(pr, d, a)):
+        raise ValueError("This station belongs to the rival or another clan: dismantle it first.")
+    slot = _int(o.get('slot'), 0, CBS.SLOTS - 1)
+    iid = str(int(o.get('id')))
+    mod = d['modules'].get(iid)
+    if mod is None or iid in _cbs_fitted(pr):
+        raise ValueError('This module is not in the inventory.')
+    md = CBS.MODS[mod['loot']]
+    if (slot == CBS.HULL) != (md['type'] == 2) or (slot == CBS.DEFLECTOR) != (md['type'] == 3):
+        raise ValueError("This module can't go in this slot: slot 1 takes the Hull, slot 2 the Deflector, the others the satellites.")
+    same = sum(1 for s, y in a['slots'].items() if int(s) != slot and isinstance(y, dict)
+               and (_cbs_slot_module(d, y) or {}).get('loot') == mod['loot'])
+    if same >= md['max_count']:
+        raise ValueError('The station already has as many modules of this kind as it can take (%s).', str(md['max_count']))
+    old = a['slots'].pop(str(slot), None)
+    if isinstance(old, dict):
+        _cbs_back(pr, d, old)
+    y = {'iid': int(iid), 'install_end': 0, 'install_sec': 0}
+    if d.get('shared'):                                     # the shared record: the module itself in the slot, with its owner
+        d['shared_seq'] = int(d.get('shared_seq', 0)) + 1
+        y.update(iid=CBS.SHARED_ITEM + d['shared_seq'], module=d['modules'].pop(iid), owner=_me(pr), owner_name=pr.d['pilot'].get('userName', ''))
+        cid = int(pr.d['pilot'].get('clanId') or 0)
+        if cid:
+            a['clan'] = cid
+    a['slots'][str(slot)] = y
+    if a.get('state') == 'vacant':
+        a.pop('race', None)
+    _cbs_bump(a)
+    pr.dirty = True
+
+
+def op_cbs_unfit(pr, m, o):
+    """A module out of a station slot, back to the inventory. A built station keeps its Hull (dismantle it instead)."""
+    import cbs as CBS
+    d = _cbs(pr)
+    uid, a = _cbs_asteroid(pr, d, o)
+    slot = _int(o.get('slot'), 0, CBS.SLOTS - 1)
+    if a.get('state') == 'built' and slot == CBS.HULL:
+        raise ValueError('A built station keeps its Hull: dismantle the station to take it out.')
+    y = a['slots'].pop(str(slot), None)
+    if isinstance(y, dict):
+        _cbs_back(pr, d, y)
+    if not a['slots'] and a.get('state') == 'vacant':
+        a.pop('clan', None)
+    _cbs_bump(a)
+    pr.dirty = True
+
+
+def op_cbs_build(pr, m, o):
+    """The station built at once: the modules in its slots installed, the deflector on and charged (as when a build finishes). A Hull
+    is needed."""
+    import cbs as CBS
+    d = _cbs(pr)
+    uid, a = _cbs_asteroid(pr, d, o)
+    hull = a['slots'].get(str(CBS.HULL))
+    if not isinstance(hull, dict) or (_cbs_slot_module(d, hull) or {}).get('loot') != 'module_hulm-1':
+        raise ValueError('The station needs a Hull module in slot 1 to be built.')
+    now, was_built = time.time(), a.get('state') == 'built'
+    for y in a['slots'].values():
+        y.update(install_end=0, install_sec=0)
+    for f in ('rival', 'rival_progress', 'rival_speed', 'rival_company', 'rival_last', 'race', 'build_end', 'build_sec'):
+        a.pop(f, None)
+    a.update(state='built', owner='player', founded=a.get('founded') if a.get('state') == 'built' else now,
+             deflector={'on': True, 'sec': CBS.D['on_build_deflector_min'] * 60.0, 'closed_until': 0.0, 'last': now})
+    if d.get('shared') and int(pr.d['pilot'].get('clanId') or 0):
+        a['clan'] = int(pr.d['pilot'].get('clanId'))
+    if not was_built:
+        d['stats']['all'] = d['stats'].get('all', 0) + 1
+    _cbs_bump(a)
+    pr.dirty = True
+
+
+def op_cbs_dismantle(pr, m, o):
+    """The asteroid emptied: the save's modules back to the inventory whole (another pilot's to their pending modules); a rival's or a
+    bot clan's station is simply removed."""
+    d = _cbs(pr)
+    uid, a = _cbs_asteroid(pr, d, o, mine=False)
+    if a.get('owner') != 'rival':
+        for y in list(a['slots'].values()):
+            if isinstance(y, dict):
+                _cbs_back(pr, d, y)
+    d['asteroids'][str(uid)] = {'state': 'vacant', 'slots': {}, 'rival_round': a.get('rival_round', 0),
+                                'deflector': {'on': False, 'sec': 0.0, 'closed_until': 0.0, 'last': time.time()},
+                                'version': a.get('version', 0) + 1}
+    pr.dirty = True
+
+
+def op_cbs_deflector(pr, m, o):
+    """The deflector of a built station on (fully charged: the maximum time) or off (its time kept, full)."""
+    import cbs as CBS
+    d = _cbs(pr)
+    uid, a = _cbs_asteroid(pr, d, o)
+    if a.get('state') != 'built':
+        raise ValueError('The station is not built.')
+    a['deflector'] = {'on': bool(o.get('on')), 'sec': float(CBS.D['deflector_max_sec']), 'closed_until': 0.0, 'last': time.time()}
+    _cbs_bump(a)
     pr.dirty = True
 
 
@@ -1605,7 +1887,9 @@ OPS = {'pilot': op_pilot, 'give': op_give, 'carry': op_move, 'delete': op_delete
             'drone_delete': op_delete_drone, 'item_level': op_item_level, 'ammunition': op_ammo, 'ore': op_ore, 'source': op_resource,
             'booster': op_booster, 'pet': op_pet, 'repair': op_repair, 'home_base': op_home_base, 'keybinds': op_keybinds, 'reset': op_reset,
             'rng': op_rng, 'cpu_charges': op_cpu_charges, 'duplicate': op_duplicate, 'match': op_match, 'copy_config': op_copy_config,
-            'equip_many': op_equip_many, 'unequip_many': op_unequip_many, 'remove': op_remove, 'remove_cbs': op_remove_cbs, 'replace': op_replace, 'level_many': op_level_many,
+            'equip_many': op_equip_many, 'unequip_many': op_unequip_many, 'remove': op_remove, 'remove_cbs': op_remove_cbs, 'cbs_add': op_cbs_add, 'cbs_level': op_cbs_level,
+            'cbs_repair': op_cbs_repair, 'cbs_fit': op_cbs_fit, 'cbs_unfit': op_cbs_unfit, 'cbs_build': op_cbs_build, 'cbs_dismantle': op_cbs_dismantle,
+            'cbs_deflector': op_cbs_deflector, 'replace': op_replace, 'level_many': op_level_many,
             'duplicate_many': op_duplicate_many, 'trim': op_trim, 'design_all': op_design_all, 'stats': op_stats,
             'convert_points': op_convert_points, 'unstable_all_ships': op_unstable_all_ships}
 
@@ -1623,6 +1907,29 @@ def apply(path, ops, original=None):
     return dict(appearance(*open_save(path), original=_read(original)), notes=list(NOTES))
 
 
+CBS_OPS = ('cbs_add', 'cbs_level', 'cbs_repair', 'cbs_fit', 'cbs_unfit', 'cbs_build', 'cbs_dismantle', 'cbs_deflector', 'remove_cbs')
+
+
+def cbs_view(path):
+    """The World Editor's Battle Stations section (fork, user request 2026-12-19): the save's stations, station modules and module kinds."""
+    from player_profile import Profile
+    pr = Profile(PA._load('login.json').get('seed'), path)
+    return {'stations': cbs_stations(pr), 'modules': cbs_modules(pr), 'types': cbs_types(), 'pilot': pr.d['pilot'].get('userName', ''),
+            'clan': pr.d['pilot'].get('clanTag') or ''}
+
+
+def cbs_apply(path, ops):
+    """Station operations only (CBS_OPS), straight on the save -> cbs_view."""
+    del NOTES[:]
+    pr, m = open_save(path)
+    for o in ops:
+        if o.get('operation') not in CBS_OPS:
+            raise ValueError('Unknown operation: %s', str(o.get('operation')))
+        OPS[o['operation']](pr, m, o)
+    pr.save(force=True)
+    return dict(cbs_view(path), notes=list(NOTES))
+
+
 def _read(path):
     if not path:
         return None
@@ -1635,6 +1942,10 @@ def main(argv):
         return appearance(*open_save(argv[1]), original=_read(argv[2] if len(argv) > 2 else None))
     if argv[:1] == ['apply'] and len(argv) in (3, 4):
         return apply(argv[1], json.loads(argv[2]), argv[3] if len(argv) > 3 else None)
+    if argv[:1] == ['cbs'] and len(argv) == 2:
+        return cbs_view(argv[1])
+    if argv[:1] == ['cbs_apply'] and len(argv) == 3:
+        return cbs_apply(argv[1], json.loads(argv[2]))
     if argv[:1] == ['catalog'] and len(argv) == 1:
         return catalog()
     if argv[:1] == ['info'] and len(argv) == 1:

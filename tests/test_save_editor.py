@@ -73,6 +73,55 @@ class SaveEditorTest(unittest.TestCase):
         self.assertFalse(os.path.exists(self.k.draft(self.base)))
         self.assertFalse(self.k.summary(self.base)['draft'])
 
+    def test_battle_stations_and_their_modules(self):
+        """Fork (user request 2026-12-19): station modules added, levelled, fitted, a station built, its deflector, dismantled."""
+        k, b = self.k, self.base
+        v = k.editor_apply(b, [{'operation': 'cbs_add', 'lootId': 'module_hulm-1', 'level': 3, 'count': 1},
+                               {'operation': 'cbs_add', 'lootId': 'module_defm-1', 'count': 1},
+                               {'operation': 'cbs_add', 'lootId': 'module_ltm-hr', 'count': 2}])
+        self.assertEqual(len(v['cbs_stations']), 23)
+        self.assertEqual({x['loot']: len(x['ids']) for x in v['cbs_modules']}, {'module_hulm-1': 1, 'module_defm-1': 1, 'module_ltm-hr': 2})
+        ids = {x['loot']: x['ids'] for x in v['cbs_modules']}
+        aid = v['cbs_stations'][0]['uid']
+        with self.assertRaises(SAV.SaveError):                                     # a laser module is not a Hull
+            k.editor_apply(b, [{'operation': 'cbs_fit', 'asteroid': aid, 'slot': 0, 'id': ids['module_ltm-hr'][0]}])
+        with self.assertRaises(SAV.SaveError):                                     # no Hull: not built
+            k.editor_apply(b, [{'operation': 'cbs_build', 'asteroid': aid}])
+        v = k.editor_apply(b, [{'operation': 'cbs_fit', 'asteroid': aid, 'slot': 0, 'id': ids['module_hulm-1'][0]},
+                               {'operation': 'cbs_fit', 'asteroid': aid, 'slot': 1, 'id': ids['module_defm-1'][0]},
+                               {'operation': 'cbs_fit', 'asteroid': aid, 'slot': 2, 'id': ids['module_ltm-hr'][0]},
+                               {'operation': 'cbs_build', 'asteroid': aid}, {'operation': 'cbs_deflector', 'asteroid': aid, 'on': False}])
+        st = v['cbs_stations'][0]
+        self.assertEqual((st['state'], st['owner'], st['deflector']), ('built', 'mine', False))
+        self.assertEqual([y.get('loot') for y in st['slots'][:3]], ['module_hulm-1', 'module_defm-1', 'module_ltm-hr'])
+        self.assertEqual(st['slots'][0]['level'], 3)
+        self.assertEqual([x['loot'] for x in v['cbs_modules']], ['module_ltm-hr'])              # fitted ones leave the list
+        with self.assertRaises(SAV.SaveError):
+            k.editor_apply(b, [{'operation': 'cbs_unfit', 'asteroid': aid, 'slot': 0}])        # a built station keeps its Hull
+        v = k.editor_apply(b, [{'operation': 'cbs_level', 'ids': ids['module_ltm-hr'], 'level': 15},
+                               {'operation': 'cbs_dismantle', 'asteroid': aid}])
+        self.assertEqual(v['cbs_stations'][0]['state'], 'vacant')
+        self.assertEqual(sorted((x['loot'], x['level'], len(x['ids'])) for x in v['cbs_modules']),
+                         [('module_defm-1', 0, 1), ('module_hulm-1', 3, 1), ('module_ltm-hr', 15, 2)])
+
+    def test_world_editor_stations_and_the_idle_server(self):
+        """Fork: the World Editor's stations go straight to the save (a backup first); a save the server only holds can be edited, not
+        played-on changes."""
+        k, b = self.k, self.base
+        self.addCleanup(setattr, k, 'held', k.held)
+        k.held = lambda slot: True                                           # the server holds it, no client: the editor works
+        v = k.editor_apply(b, [{'operation': 'cbs_add', 'lootId': 'module_hulm-1', 'count': 1}])
+        self.assertFalse(v['read_only'])
+        with self.assertRaises(SAV.SaveError):
+            k.cbs_apply(b, [{'operation': 'cbs_add', 'lootId': 'module_hulm-1'}])     # the panel reloads the server around it (panel.py)
+        k.held = lambda slot: False
+        r = k.cbs_apply(b, [{'operation': 'cbs_add', 'lootId': 'module_defm-1', 'count': 2}])
+        self.assertEqual([x['loot'] for x in r['modules']], ['module_defm-1'])
+        self.assertEqual(len(k.cbs_open(b)['stations']), 23)
+        self.assertEqual(len(self.profile()['cbs']['modules']), 2)                   # straight in the save
+        with self.assertRaises(SAV.SaveError):
+            k.cbs_apply(b, [{'operation': 'pilot', 'credits': 1}])                  # only station operations
+
     def test_equip_and_unequip_follow_the_game(self):
         v = self.k.editor_apply(self.base, [{'operation': 'give', 'items': [['equipment_weapon_laser_lf-4', 1]]}])
         ship = next(g for g in v['ships'] if g['active'])

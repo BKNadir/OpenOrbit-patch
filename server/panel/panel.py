@@ -160,7 +160,25 @@ MANAGER = PR.Manager(PTH.LOGS, log)
 SAV = Saves(CFG, python=PR.python_exe())
 FRD = Friend(CFG, SAV, MANAGER, log, VERSION)                        # Play with Friends: Host and Join (friends.py)
 MULTI = MultiClient(CFG, SAV, MANAGER, lambda: FRD.key, PTH.LOGS, log)  # multi-client: extra clients with the other saves (multi_client.py)
-SAV.in_use = lambda slot: (MANAGER.running() and MANAGER.slot == slot) or FRD.in_use(slot) or MULTI.in_use(slot)
+SAV.held = lambda slot: MANAGER.running() and MANAGER.slot == slot
+
+
+def played(slot):
+    """Fork (user request 2026-12-19): a save is in use only while it is played: the panel's client open with it, a client connected to the
+    server with it (live_status.json: the main session, the extra and remote players), a friend's server or an extra client. The server
+    holding it with no client (SAV.held) no longer locks it for the character editor."""
+    if FRD.in_use(slot) or MULTI.in_use(slot):
+        return True
+    if not MANAGER.running():
+        return False
+    live = read_json(os.path.join(PTH.LOGS, 'live_status.json'), None) or {}
+    fresh = time.time() - float(live.get('time') or 0) < 30
+    if MANAGER.slot == slot and (MANAGER.client_alive() or (fresh and live.get('connected'))):
+        return True
+    return fresh and any(y.get('record') == slot and y.get('connected', True) for y in live.get('local_players') or [])
+
+
+SAV.in_use = played
 ADAPTER = Adapter(ROOT, PR.python_exe(), log, PR.NO_WINDOW)    # protocol adaptation to a new client (protocol_builds.py)
 UPD = Updater(ROOT, PTH.SAVE, log)                          # update from GitHub (updater.py)
 ENG = RUN.engine()                                                # macOS: the Wine + DXMT the panel installs (wine_engine.py)
@@ -540,7 +558,7 @@ def seasons_api(switch=None):
     if not slot:
         raise Error(_('No saves yet: create a new save on the Saves page.'))
     days = str(game_settings().get('season_duration', SET.DEFAULTS['season_duration']))
-    busy = SAV.in_use(slot)
+    busy = SAV.in_use(slot) or SAV.held(slot)
     r = None
     if MANAGER.running() and MANAGER.slot == slot:
         try:
@@ -912,6 +930,32 @@ def open_extra(b):
         MANAGER.start_servers(SAV.profile(MANAGER.slot), settings_file(MANAGER.slot), control=bool(SET.read(settings_file(MANAGER.slot)).get('control')), slot=MANAGER.slot,
                           multi=multi_env(), world=world_file(MANAGER.slot), bot=bot_file(MANAGER.slot))
     return MULTI.open_(slot, client_folder(), MANAGER.slot)
+
+
+def editor_save_reload(slot):
+    """Fork: the character editor's Save on the save the open server holds with no client: the server is stopped (it writes the profile),
+    the draft written, the server opened again in the same mode so it loads the edited save."""
+    log('character editor: %s saved, the server reloads it' % slot)
+    return with_server_reload(slot, lambda: SAV.editor_commit(slot))
+
+
+def with_server_reload(slot, change):
+    """Fork: change() on the save the open server holds with no client: the server stopped (it writes the profile first), the change made,
+    the server opened again in the same mode so it loads the changed save."""
+    if STATE['play']['running']:
+        raise Error(_('Launch in progress.'))
+    friend_env = FRD.host_env() if MANAGER.friend else None
+    multi = None if friend_env else (multi_env() if MANAGER.multi or multi_wanted(slot) else None)
+    MANAGER.stop_servers()
+    try:
+        held, SAV.held = SAV.held, lambda s: False         # the server is stopped: the save may be written
+        try:
+            return change()
+        finally:
+            SAV.held = held
+    finally:
+        MANAGER.start_servers(SAV.profile(slot), settings_file(slot), control=bool(SET.read(settings_file(slot)).get('control')), slot=slot,
+                              friend=friend_env, multi=multi, world=world_file(slot, bool(friend_env)), bot=bot_file(slot, bool(friend_env)))
 
 
 def clients_closed():
@@ -1749,10 +1793,25 @@ def world_get(path, q):
         return WLD.quest(world_arg(q), q.get('id'))
     if path == '/api/world/items':
         return {'items': WLD.item_list()}
+    if path == '/api/world/cbs':                    # fork: Battle Stations of a save (the active one by default)
+        slot = q.get('slot') or SAV.active()
+        if not slot:
+            raise Error(_('No saves yet: create a new save on the Saves page.'))
+        return dict(SAV.cbs_open(slot), slot=slot, saves=[{'id': k['id'], 'name': k.get('name') or k['id'], 'pilot': k.get('pilot') or ''} for k in SAV.list()])
     raise Error(_('Unknown request.'))
 
 
 def world_post(path, b):
+    if path == '/api/world/cbs':                    # fork: station operations on a save (save_editor.CBS_OPS)
+        slot = str(b.get('slot') or SAV.active() or '')
+        if not SAV.exists(slot):
+            raise Error(_('Save not found.'))
+        if SAV.in_use(slot):
+            raise Error(_('Close the game first: the stations of a save being played cannot be changed.'))
+        ops = b.get('ops')
+        r = with_server_reload(slot, lambda: SAV.cbs_apply(slot, ops)) if SAV.held(slot) else SAV.cbs_apply(slot, ops)
+        log('battle stations of %s changed: %s' % (slot, ', '.join(str(o.get('operation')) for o in ops or [] if isinstance(o, dict))))
+        return dict(r, slot=slot)
     if path == '/api/saves/world':               # the save's default world (PLAY opens with it)
         sid, did = b.get('id'), b.get('world') or WLD.STANDARD
         if not sid or not SAV.exists(sid):
@@ -2401,6 +2460,8 @@ def h_post(path, b):
         return SAV.editor_apply(slot_arg(b), b.get('ops'))
     if path == '/api/editor/save':
         sid = slot_arg(b)
+        if SAV.held(sid) and not SAV.in_use(sid):
+            return {'backup': editor_save_reload(sid)}
         log('character editor: %s saved' % sid)
         return {'backup': SAV.editor_commit(sid)}
     if path == '/api/editor/discard':

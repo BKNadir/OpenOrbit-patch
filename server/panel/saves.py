@@ -151,7 +151,8 @@ class Saves:
         self.cfg, self.root, self.trash, self.legacy = cfg, root, trash, legacy
         self.python = python or sys.executable
         self.lock = threading.RLock()
-        self.in_use = lambda slot: False           # the panel binds: is an open game server using the slot
+        self.in_use = lambda slot: False           # the panel binds: is the slot being played (a client in the game with it)
+        self.held = lambda slot: False             # the panel binds: the open game server has the slot loaded (fork: idle, no client)
         self._cache = {}                           # path -> (mtime, size, summary)
 
     # ------------------------------------------------------------ paths
@@ -216,8 +217,10 @@ class Saves:
             k += 1
         return sid
 
-    def guard(self, slot, what='do this'):
-        if self.in_use(slot):
+    def guard(self, slot, what='do this', editor=False):
+        """The save may not be changed while it is played; nor (but by the character editor, whose Save reloads the server: panel.py)
+        while the open server holds it (fork, user request 2026-12-19: the editor refused the active save as soon as the server ran)."""
+        if self.in_use(slot) or (not editor and self.held(slot)):
             raise SaveError(_('To %s, close the game and the server first: the save is in use (the server saves it every 10 seconds).',
                                 _(what)))
 
@@ -616,7 +619,7 @@ class Saves:
         """Apply the operations to the draft (save_editor.OPS) -> the new view. If the save changed after the draft was opened, the draft is
         discarded and the save's view returned (discarded) without applying: the operations refer to the old draft (player report 2026-11-02:
         the draft was silently replaced by the save, a design added in it was gone -> "eqt_error_generic", and it never reached the game)."""
-        self.guard(slot, 'edit it')
+        self.guard(slot, 'edit it', editor=True)
         if not isinstance(ops, list) or not ops:
             raise SaveError(_('No changes.'))
         with self.lock:
@@ -629,7 +632,7 @@ class Saves:
 
     def editor_commit(self, slot):
         """Write the draft to the save: first an 'once' backup -> the backup's name."""
-        self.guard(slot, 'edit it')
+        self.guard(slot, 'edit it', editor=True)
         with self.lock:
             if not self._draft_valid(slot):
                 raise SaveError(_('There are no changes to save.'))
@@ -647,6 +650,22 @@ class Saves:
             if 'edit_base' in m:
                 del m['edit_base']
                 _write_json(os.path.join(self.dir(slot), 'slot.json'), m)
+
+    def cbs_open(self, slot):
+        """Fork: the World Editor's Battle Stations section on a save (save_editor.py cbs)."""
+        if not self.exists(slot):
+            raise SaveError(_('Save not found.'))
+        return dict(self.run_tool('cbs', self.profile(slot), tool='save_editor.py', env=self._world_env(slot)), in_use=self.in_use(slot))
+
+    def cbs_apply(self, slot, ops):
+        """Fork: station operations straight on the save (a 'before' backup first); the panel stops and reopens a server holding it."""
+        self.guard(slot, 'edit it')
+        if not isinstance(ops, list) or not ops:
+            raise SaveError(_('No changes.'))
+        with self.lock:
+            self.backup(slot, 'before', _('Before changing the battle stations'))
+            return dict(self.run_tool('cbs_apply', self.profile(slot), json.dumps(ops), tool='save_editor.py', env=self._world_env(slot)),
+                        in_use=False)
 
     def editor_catalog(self):
         """The editor's item catalog (save_editor.py catalog; in memory after the first request)."""

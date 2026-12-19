@@ -182,7 +182,8 @@ const SE = { slot: null, name: '', v: null, tab: 'pilot', ship: null, config: nu
 const SE_TABS = [
   ['pilot', N('Pilot'), 'user', 'pilotSheet_normal'], ['hangar', N('Hangar'), 'hangar', 'hangar_normal'], ['drones', N('Drones'), 'drone', null],
   ['pet', 'P.E.T.', 'paw', 'pet_normal'], ['inventory', N('Inventory'), 'box', 'assembly_normal'], ['ammunition', N('Ammunition'), 'ammo', null],
-  ['sources', N('Resources'), 'gem', 'refinement_normal'], ['boosters', N('Boosters'), 'zap', 'booster_normal'], ['maintenance', N('Maintenance'), 'wrench', 'settings_normal'],
+  ['sources', N('Resources'), 'gem', 'refinement_normal'], ['boosters', N('Boosters'), 'zap', 'booster_normal'],
+  ['cbs', N('Station modules'), 'nest', null], ['maintenance', N('Maintenance'), 'wrench', 'settings_normal'],
   ['stats', N('Statistics'), 'star', null],
 ];
 const SE_CATEGORY = { all: N('All'), ship: N('Ships'), design: N('Ship designs'), laser: N('Lasers'), rocket_launcher: N('Rocket launchers'), generator: N('Generators'),
@@ -300,6 +301,7 @@ const seTabDescription = id => T({ pilot: N('Name, company, level, experience, h
   inventory: N('Unequipped items: equip them, change their level or delete them.'), ammunition: N('Laser ammo, rockets, mines and special ammo.'),
   sources: N('Ores in the cargo and collectible resources.'), boosters: N('Timed bonuses and their remaining time.'),
   maintenance: N('Repair, home station, key bindings and state resets.'),
+  cbs: N('Clan Battle Station modules in the inventory: add, level, repair or delete them. The stations are managed in the World Editor.'),
   stats: N('Rank point breakdown, destroyed aliens and players, deaths, gate times.') }[id]);
 
 function seBar(v) {
@@ -334,6 +336,7 @@ function seIdentity(v) {
 
 function seMenu(v) {
   const n = { hangar: v.ships.length, drones: v.drones.length, inventory: v.inventory.filter(e => !seIsEquipped(e)).length, boosters: v.boosters.length,
+    cbs: (v.cbs_modules || []).reduce((k, x) => k + x.ids.length, 0),
     sources: v.sources.length + v.ores.filter(c => c[2]).length, ammunition: v.ammunition.filter(c => c[1]).length };
   return h('nav', { class: 'card se-menu' }, SE_TABS.map(s => h('button', { class: s[0] === SE.tab ? 'on' : '', type: 'button',
     onclick: () => { if (SE.tab !== s[0]) { SE.tab = s[0]; seSelClear(); $('#content').scrollTop = 0; seRender(); } } },
@@ -973,9 +976,7 @@ function seInventory(v) {
   const pool = SE.invEquipped ? v.inventory : v.inventory.filter(seIsUsable);
   const equipOp = (id, config) => ({ operation: 'equip_many', items: [id], ship: g.id, config: config || +SE.config });
   const kinds = [...new Set(pool.map(e => e.slot))];
-  if ((v.cbs_modules || []).length) kinds.push('cbs');     // Clan Battle Station modules: their own tab (seCbsModules), not items of the list
-  if (SE.invKind !== 'all' && !kinds.includes(SE.invKind)) SE.invKind = 'all';
-  const cbsOnly = SE.invKind === 'cbs';
+  if (SE.invKind !== 'all' && !kinds.includes(SE.invKind)) SE.invKind = 'all';     // the station modules have their own tab (seCbsTab)
   const q = SE.search.toLowerCase();
   const entries = pool.filter(e => (SE.invKind === 'all' || e.slot === SE.invKind) && (!q || itemName(e.lootId).toLowerCase().includes(q) || e.lootId.includes(q)));
   // groups: identical items (same kind, upgrade, level; equipped ones by where they are) in one tile, or each item alone
@@ -1035,36 +1036,54 @@ function seInventory(v) {
     h('div', { class: 'row wrap', style: { gap: '16px', marginTop: '10px' } },
       toggle(SE.invGroup, T('Group identical items'), x => { SE.invGroup = x; }),
       toggle(SE.invEquipped, T('Also show equipped items'), x => { SE.invEquipped = x; }),
-      h('span', { class: 'small muted' }, cbsOnly
-        ? T('{0} items · {1} kinds', fmtN((v.cbs_modules || []).reduce((n, x) => n + x.ids.length, 0)), new Set((v.cbs_modules || []).map(x => x.loot)).size)
-        : T('{0} items · {1} kinds', fmtN(entries.length), new Set(entries.map(e => e.lootId)).size)),
+      h('span', { class: 'small muted' }, T('{0} items · {1} kinds', fmtN(entries.length), new Set(entries.map(e => e.lootId)).size)),
       SE.selMode && shown.length ? h('span', { class: 'row', style: { gap: '6px' } },
         btn(T('Select all shown'), () => { shown.forEach(i => SE.sel.add(i)); seRender(); }, 'sm ghost'),
         btn(T('Invert'), () => { shown.forEach(i => SE.sel.has(i) ? SE.sel.delete(i) : SE.sel.add(i)); seRender(); }, 'sm ghost')) : null),
     kinds.length > 1 ? h('div', { class: 'seg', style: { marginTop: '12px', flexWrap: 'wrap' } }, ['all', ...kinds].map(t => h('button', { class: t === SE.invKind ? 'on info' : '',
-      onclick: () => { SE.invKind = t; seRender(); } }, t === 'all' ? T('All') : t === 'cbs' ? T('Clan Battle Station modules') : t === 'design' ? T('Drone designs')
+      onclick: () => { SE.invKind = t; seRender(); } }, t === 'all' ? T('All') : t === 'design' ? T('Drone designs')
         : t === 'visual' ? T('Drone looks') : slotName(t)))) : null),
-    cbsOnly ? null : entries.length ? h('div', { class: 'card se-card' }, h('div', { class: 'se-inv' + (SE.selMode ? ' selecting' : '') }, groups.map(tile)))
+    entries.length ? h('div', { class: 'card se-card' }, h('div', { class: 'se-inv' + (SE.selMode ? ' selecting' : '') }, groups.map(tile)))
       : h('div', { class: 'card empty' }, icon('box'), h('div', null, pool.length ? T('No items match the search.') : T('Inventory is empty: everything is equipped.'))),
-    SE.invKind === 'all' || cbsOnly ? seCbsModules(v) : null);
+    null);
 }
-// Clan Battle Station modules in the inventory (save_editor.cbs_modules): by kind and level; the ones fitted on a station are not here
-function seCbsModules(v) {
-  const q = SE.search.toLowerCase(), ro = v.read_only;
+// Clan Battle Station modules in the inventory (save_editor.cbs_modules; fork 2026-12-19: their own tab): by kind and level, the ones fitted
+// on a station are not here (the World Editor's Battle Stations section fits them); add, level, repair, delete
+function seCbsTab(v) {
+  const q = SE.search.toLowerCase(), ro = v.read_only, types = v.cbs_types || [];
   const list = (v.cbs_modules || []).filter(x => !q || x.name.toLowerCase().includes(q) || x.loot.includes(q));
-  if (!list.length) return null;
+  const levelBox = x => {
+    const sel = h('select', { class: 'input' }, Array.from({ length: (types.find(t => t.loot === x.loot) || { levels: 16 }).levels },
+      (_, i) => h('option', { value: i, selected: i === x.level }, T('Level {0}', i + 1))));
+    const m = modal({ title: x.name, sub: T('The level of the {0} modules of this kind; they are at full HP for it.', x.ids.length), body: [field(T('Level'), sel)],
+      foot: [btn(T('Cancel'), () => m.close(), 'ghost'), btn(T('Apply'), () => { m.close(); seApply({ operation: 'cbs_level', ids: x.ids, level: +sel.value }); }, 'primary', 'star')] });
+  };
   const tile = x => h('button', { class: 'se-inv-item', type: 'button', title: x.name,
     onclick: ev => { if (ro) return; popMenu(ev.currentTarget, [
+      x.damaged.length ? { label: T('Repair ({0})', x.damaged.length), ic: 'wrench', fn: () => seApply({ operation: 'cbs_repair', ids: x.damaged }) } : null,
+      { label: T('Change the level ({0})', x.ids.length), ic: 'star', fn: () => levelBox(x) },
       { label: T('Delete one'), ic: 'trash', danger: true, fn: () => seApply({ operation: 'remove_cbs', ids: [x.ids[x.ids.length - 1]] }) },
       x.ids.length > 1 ? { label: T('Delete all ({0})', x.ids.length), ic: 'trash', danger: true, fn: () => seApply({ operation: 'remove_cbs', ids: x.ids }) } : null,
     ].filter(Boolean)); } },
-    itemIcon(x.loot, 54), x.level ? h('span', { class: 'se-badge-lv left' }, T('Lv {0}', x.level + 1)) : null,
+    itemIcon(x.loot, 54), h('span', { class: 'se-badge-lv left' }, T('Lv {0}', x.level + 1)),
     x.ids.length > 1 ? h('span', { class: 'se-qty' }, '×' + x.ids.length) : null,
+    x.damaged.length ? h('span', { class: 'se-badge-lv', title: T('Damaged') }, icon('wrench')) : null,
     h('span', { class: 'name' }, x.name));
-  return h('div', { class: 'card se-card' },
-    h('div', { class: 'row between' }, h('b', null, T('Clan Battle Station modules')),
-      h('span', { class: 'small muted' }, T('{0} modules · the ones fitted on a station are not listed', fmtN(list.reduce((n, x) => n + x.ids.length, 0))))),
-    h('div', { class: 'se-inv', style: { marginTop: '10px' } }, list.map(tile)));
+  const kind = h('select', { class: 'input', disabled: ro }, types.map(t => h('option', { value: t.loot }, t.name)));
+  const level = h('select', { class: 'input', disabled: ro }, Array.from({ length: 16 }, (_, i) => h('option', { value: i }, T('Level {0}', i + 1))));
+  const count = h('input', { class: 'input num', type: 'number', min: 1, max: 1000, value: 1, disabled: ro });
+  const damaged = (v.cbs_modules || []).reduce((k, x) => k + x.damaged.length, 0);
+  return h('div', { class: 'stack' },
+    seCard(T('Add station modules'), 'plus',
+      h('div', { class: 'row wrap', style: { gap: '10px', alignItems: 'flex-end' } }, field(T('Module'), kind), field(T('Level'), level), field(T('Quantity'), count),
+        btn(T('Add'), () => seApply({ operation: 'cbs_add', lootId: kind.value, level: +level.value, count: Math.max(1, Math.min(1000, Math.round(+count.value) || 1)) }),
+          'primary', 'plus', { disabled: ro }))),
+    list.length ? h('div', { class: 'card se-card' },
+      h('div', { class: 'row between wrap' }, h('b', null, T('Clan Battle Station modules')),
+        h('span', { class: 'row', style: { gap: '8px' } }, h('span', { class: 'small muted' }, T('{0} modules · the ones fitted on a station are not listed', fmtN(list.reduce((n, x) => n + x.ids.length, 0)))),
+          damaged && !ro ? btn(T('Repair all ({0})', damaged), () => seApply({ operation: 'cbs_repair', all: true }), 'sm', 'wrench') : null)),
+      h('div', { class: 'se-inv', style: { marginTop: '10px' } }, list.map(tile)))
+      : h('div', { class: 'card empty' }, icon('nest'), h('div', null, T('No station modules in the inventory.'))));
 }
 
 
@@ -1143,7 +1162,7 @@ function seMaintenance(v) {
 }
 
 const SE_RENDER = { pilot: sePilot, hangar: seHangar, drones: seDrones, pet: sePet, inventory: seInventory, ammunition: seAmmo, sources: seResources,
-  boosters: seBoosters, maintenance: seMaintenance, stats: seStats };
+  boosters: seBoosters, cbs: seCbsTab, maintenance: seMaintenance, stats: seStats };
 
 // Statistics (save_editor.stats; editable since 2026-11-26: save_editor.op_stats): rank points and their parts, kills, deaths, gates and
 // their times, best results of the modes. The values computed from elsewhere (EP, honor, level, alien and player points) are shown, their

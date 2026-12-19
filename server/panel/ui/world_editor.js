@@ -35,8 +35,10 @@ const WE_SECTIONS = [
   ['gates', N('Galaxy Gates'), 'ring', N('Waves, aliens and gate rewards.'), true],
   ['events', N('Events'), 'calendar', N('Which event is on when in this world; the aliens of map events.'), true],
   ['economy', N('Rewards and Economy'), 'star', N('Level thresholds, rank point formula and rank thresholds.'), true],
+  ['cbs', N('Battle Stations'), 'nest', N("A save's Clan Battle Stations: fit modules, build at once, deflector, repair, dismantle."), true],
 ];
-const weIcon = (id, cls = 'we-icon') => art('ed_' + id, cls);         // section icon (images/ed_<section>.webp, OP-009)
+// section icon (images/ed_<section>.webp, OP-009); the Battle Stations section (fork) has no image yet: a line icon
+const weIcon = (id, cls = 'we-icon') => id === 'cbs' ? h('span', { class: cls + ' we-line-icon' }, icon('nest')) : art('ed_' + id, cls);
 const WE_COVER_IMAGES = new Set(['standard', 'nebula', 'crimson', 'ice', 'mining', 'crystal', 'toxic', 'void']);   // images/world_<cover>.webp (OP-010)
 // replaceChildren would add null/false as text ("null"): conditional children are filtered out
 const fill = (el, ...k) => el.replaceChildren(...k.flat(Infinity).filter(x => x != null && x !== false));
@@ -239,7 +241,7 @@ function weRenderSection() {
   const area = $('#we-field'); if (!area) return;
   area.parentNode.classList.toggle('narrow', b[0] === 'maps');          // room for the map canvas: menu icon strip
   fill(area, h('div', { class: 'empty' }, h('div', { class: 'spin', style: { margin: '30px auto' } })));
-  ({ general: weGeneral, maps: weMaps, alien_spawns: weAliens, quests: weQuests, shop: weShop, auction: weAuction, boxes: weBoxes, assembly: weAssembly, gates: weGates, events: weEvents, economy: weEconomy }[b[0]])(area, b);
+  ({ general: weGeneral, maps: weMaps, alien_spawns: weAliens, quests: weQuests, shop: weShop, auction: weAuction, boxes: weBoxes, assembly: weAssembly, gates: weGates, events: weEvents, economy: weEconomy, cbs: weCbs }[b[0]])(area, b);
 }
 const weTitle = (b, ...extras) => h('div', { class: 'row between wrap we-section-head' }, h('div', null, h('h2', null, weIcon(b[0], 'we-icon large'), T(b[1])),
   h('div', { class: 'muted small' }, T(b[3]))), h('div', { class: 'row wrap', style: { gap: '8px' } }, ...extras));
@@ -1515,4 +1517,89 @@ function hostWorldChip(v) {
 function hostPickWorld(id) {
   act(() => api('/api/friend/settings', { world: id }), FRD.data?.host?.on ? T('This world opens when the server restarts.') : T('Saved.'))
     .then(r => { if (r) { FRD.data = r; drawFriends(); } });
+}
+
+// ================================================================== BATTLE STATIONS (fork, user request 2026-12-19)
+// The stations live in a save (the active one by default; in multiplayer the server player's save holds everyone's): save_editor.py cbs /
+// cbs_apply through /api/world/cbs. Changes go straight to the save (a backup first); a server holding it with no client is reopened.
+const CBS_STATE = { vacant: [N('Free'), ''], building: [N('Being built'), 'warn'], built: [N('Built'), 'ok'] };
+const CBS_SLOT = s => s === 0 ? T('Hull') : s === 1 ? T('Deflector') : T('Satellite {0}', s - 1);
+
+async function weCbs(area, b) {
+  const f = DE.sec.cbs || (DE.sec.cbs = { slot: null, selected: null, q: '' });
+  const r = await act(() => api('/api/world/cbs' + (f.slot ? '?slot=' + encodeURIComponent(f.slot) : ''))); if (!r || DE.section !== 'cbs') return;
+  f.slot = r.slot;
+  weCbsDraw(area, b, r, f);
+}
+
+function weCbsDraw(area, b, r, f) {
+  const ro = r.in_use;
+  const run = async (...ops) => {
+    const x = await act(() => api('/api/world/cbs', { slot: f.slot, ops }));
+    if (x && DE.section === 'cbs') { Object.assign(r, x); weCbsDraw(area, b, r, f); }
+  };
+  const state = a => a.owner === 'rival' ? [T('Rival: {0}', a.rival || '?'), 'err'] : a.owner === 'other' ? [T('Another clan'), 'info']
+    : [T(CBS_STATE[a.state]?.[0] || a.state), CBS_STATE[a.state]?.[1] || ''];
+  const fitted = a => a.slots.filter(y => y.loot).length;
+  const entries = h('div', { class: 'we-npc-list' }), detail = h('div', { class: 'we-detail' });
+  const fits = slot => r.modules.filter(x => slot === 0 ? x.type === 2 : slot === 1 ? x.type === 3 : !x.center);
+  const slotCard = (a, y) => {
+    const mine = a.owner === 'mine' || (a.state === 'vacant' && a.owner !== 'rival');
+    const menu = ev => {
+      if (ro) return;
+      if (y.loot) {
+        if (a.owner !== 'mine') return;
+        popMenu(ev.currentTarget, [
+          y.hp < y.max_hp ? { label: T('Repair'), ic: 'wrench', fn: () => run({ operation: 'cbs_repair', ids: [y.id] }) } : null,
+          !(a.state === 'built' && y.slot === 0) ? { label: T('Take out (to the inventory)'), ic: 'x', fn: () => run({ operation: 'cbs_unfit', asteroid: a.uid, slot: y.slot }) } : null,
+        ].filter(Boolean));
+        return;
+      }
+      if (!mine) return;
+      const l = fits(y.slot);
+      popMenu(ev.currentTarget, l.length ? l.map(x => ({ label: x.name + ' · ' + T('Lv {0}', x.level + 1) + (x.ids.length > 1 ? ' (×' + x.ids.length + ')' : ''), ic: 'plus',
+        fn: () => run({ operation: 'cbs_fit', asteroid: a.uid, slot: y.slot, id: x.ids[0] }) }))
+        : [{ label: T('No module of this kind in the inventory (Character editor > Station modules)'), ic: 'info', fn: () => {} }]);
+    };
+    const pct = y.max_hp ? Math.round(100 * y.hp / y.max_hp) : 0;
+    return h('button', { type: 'button', class: 'we-cbs-slot' + (y.loot ? ' full' : ''), onclick: menu, disabled: ro && !y.loot },
+      h('div', { class: 'small muted' }, CBS_SLOT(y.slot)),
+      y.loot ? [itemIcon(y.loot, 46), h('b', null, y.name), h('div', { class: 'small' }, T('Lv {0}', y.level + 1) + ' · ' + fmtN(y.hp) + ' / ' + fmtN(y.max_hp) + ' HP'),
+        h('div', { class: 'we-cbs-bar' }, h('i', { style: { width: pct + '%' } })), y.owner ? h('div', { class: 'small muted' }, y.owner) : null,
+        y.installing ? h('div', { class: 'small warn' }, T('Installing: {0}', fmtDur(y.installing))) : null]
+        : h('div', { class: 'we-cbs-empty' }, icon('plus')));
+  };
+  const render = () => {
+    const q = f.q.trim().toLowerCase();
+    const l = r.stations.filter(a => !q || a.name.toLowerCase().includes(q) || a.map.toLowerCase().includes(q));
+    fill(entries, ...l.map(a => { const [txt, cls] = state(a); return h('button', { type: 'button', class: 'de-npc' + (f.selected === a.uid ? ' on' : ''),
+      onclick: () => { f.selected = a.uid; render(); } }, weIcon('cbs', 'we-gate-icon'),
+      h('div', { class: 'we-npc-name' }, h('b', null, a.name), h('div', { class: 'small muted' }, a.map + ' · ' + T('{0}/10 modules', fitted(a)))), badge(txt, cls)); }));
+    const a = r.stations.find(x => x.uid === f.selected) || l[0];
+    if (a && !f.selected) f.selected = a.uid;
+    if (!a) return fill(detail, h('div', { class: 'empty muted' }, T('Pick a station on the left.')));
+    const [txt, cls] = state(a), mine = a.owner === 'mine';
+    const damaged = a.slots.filter(y => y.loot && y.hp < y.max_hp);
+    fill(detail,
+      h('div', { class: 'we-detail-head' }, weIcon('cbs', 'we-icon large'), h('div', { class: 'grow' }, h('h3', null, a.name), h('div', { class: 'small muted' }, a.map)), badge(txt, cls)),
+      a.state === 'building' ? h('p', { class: 'small muted' }, T('Finished in {0}.', fmtDur(a.build_left))) : null,
+      a.state === 'built' && a.owner !== 'rival' ? h('p', { class: 'small muted' }, (a.deflector ? T('Deflector on') : T('Deflector off')) + ' · ' + T('{0} of deflector time', fmtDur(a.deflector_sec))) : null,
+      a.state === 'vacant' && a.rival ? h('p', { class: 'small muted' }, T('Rival {0} building: {1}%', a.rival, Math.round(a.rival_progress * 100))) : null,
+      ro ? null : h('div', { class: 'row wrap', style: { gap: '8px', margin: '10px 0' } },
+        mine && a.state !== 'built' ? btn(T('Build now'), () => run({ operation: 'cbs_build', asteroid: a.uid }), 'primary sm', 'check', { disabled: !(a.slots[0] && a.slots[0].loot) }) : null,
+        mine && a.state === 'built' ? btn(a.deflector ? T('Deflector off') : T('Deflector on (full)'), () => run({ operation: 'cbs_deflector', asteroid: a.uid, on: !a.deflector }), 'sm', 'shield') : null,
+        mine && damaged.length ? btn(T('Repair the station'), () => run({ operation: 'cbs_repair', ids: damaged.map(y => y.id) }), 'sm', 'wrench') : null,
+        a.state !== 'vacant' || fitted(a) ? btn(T('Dismantle'), async () => {
+          if (await confirmBox(T('Dismantle {0}?', a.name), a.owner === 'mine' ? T('The modules go back to the inventory, whole.') : T('The station is removed from the asteroid.'), { ok: T('Dismantle'), danger: true }))
+            run({ operation: 'cbs_dismantle', asteroid: a.uid }); }, 'sm danger', 'trash') : null),
+      h('div', { class: 'we-cbs-grid' }, a.slots.map(y => slotCard(a, y))),
+      mine || a.state === 'vacant' ? h('p', { class: 'small muted' }, T('Click an empty slot to fit a module of the inventory, a fitted one to take it out. Station modules are added in the Character editor (Station modules).')) : null);
+  };
+  const pick = h('select', { class: 'input', onchange: e => { f.slot = e.target.value; f.selected = null; weRenderSection(); } },
+    (r.saves || []).map(k => h('option', { value: k.id, selected: k.id === r.slot }, k.name + (k.pilot ? ' (' + k.pilot + ')' : ''))));
+  fill(area, h('div', { class: 'card' }, weTitle(b, h('input', { class: 'input', style: { width: '160px' }, placeholder: T('Search…'), value: f.q, oninput: e => { f.q = e.target.value; render(); } }), pick),
+    ro ? h('div', { class: 'alert warning', style: { marginTop: '10px' } }, icon('lock'), h('div', null, T('This save is being played: view only. Close the game to change its stations.'))) : null,
+    h('p', { class: 'small muted', style: { margin: '10px 0 0' } }, T('The stations belong to the save, not to the world: in multiplayer the server player\'s save holds everyone\'s. A server running with no client is restarted to load the changes.')),
+    h('div', { class: 'we-two-col narrow-list' }, entries, detail)));
+  render();
 }
