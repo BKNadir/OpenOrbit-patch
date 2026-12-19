@@ -314,6 +314,17 @@ def money(y, k, kl):
     TB.update(o)
     assert k['treasury'] < t0 and o.k['credits'] >= c0 + 500000, (k['treasury'], t0, o.k['credits'], c0)
     assert not CMG.save(k).get('money')
+    # a member whose rank has the payout right (the co-leader) answers as well: through manage, not being the leader
+    co = next(x for x in y.bots if x.name.lower() in k['members'] and x not in (b, o))
+    tiers = {int(i): t for i, t in k['management']['rank_tier'].items()}
+    co_rank = next(i for i, t in tiers.items() if t == CMG.CO_LEADER)
+    assert kl.handle('EditClanMemberRequest', {'rankId': co_rank, 'memberId': int(k['members'][co.name.lower()]['uid'])})[0][1]['success']
+    o.k['clan_ask_t'], o.k['credits'] = 0, 1000
+    with patch.object(SHOP, 'candidate', lambda bot: (None, (1.0, 'C', 101000, 'equipment_weapon_laser_lf-3'))), \
+            patch.object(o.r, 'random', lambda: 0.0):
+        assert CMG.ask_money(y, o, k, now + 2 * DAY)
+    with patch.object(co.r, 'random', lambda: 0.0):
+        assert CMG.answer_money(y, co, k, CMG.kl_of(co), now + 2 * DAY + 1000) == 1
     y.speak = old_speak
     print('money: a member asks, the leader pays from the treasury: ok')
 

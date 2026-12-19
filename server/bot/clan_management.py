@@ -10,9 +10,10 @@ All of it goes through the game's clan requests (clan.Clan.handle), everything a
   budget         treasury shares k['budget'] {ksi, payment, combat} (the rest is reserve): CBS if there is no station, war if at war
   payment        once a week, from the treasury to the period's top tax payers (with clan.payout_limit and a 10% cut)
   kicking        a member the leader holds a grudge against, or one with no contribution for a long time
-  money          (fork 2026-12-19) a member short of credits for what it is saving for asks the clan in clan chat (ask_money); the leader (or a
-                 member with the payout right) pays it from the treasury or says no (answer_money): trust, seniority, contribution, the
-                 treasury and the weekly payout limit decide. In a player's clan the player answers from the clan window
+  money          (fork 2026-12-19) a member short of credits for what it is saving for asks the clan in clan chat (ask_money); the leader or a
+                 member whose rank has the payout right (the co-leader's has it) pays it from the treasury or says no (answer_money): trust,
+                 seniority, contribution, the treasury and the weekly payout limit decide. In a player's clan the player, or a bot the player
+                 gave a rank with the payout right
   handover       a leader who has lost interest leaves the clan to the officer they trust most; a clan down to one member is dissolved
 The rule-based decision comes from society.clan_actions; in Advanced mode the agent does the same jobs with tools (agent_tools.py: clan_*).
 The last times of each job are in the clan's record k['management'] (also written to clans.json)."""
@@ -24,7 +25,7 @@ from . import society as T
 
 DAY = 86400
 TIER_RIGHTS = (                                   # rank tier -> its rights (fork 2026-12-19: 0 co-leader, 1 officer, 2 veteran, 3 member, 4 recruit)
-    ['hiremember', 'firemember', 'editranks', 'news', 'roundmail', 'tax', 'diplo_start', 'diplo_end', 'diplo_war', 'battle_station_build',
+    ['hiremember', 'firemember', 'editranks', 'news', 'roundmail', 'tax', 'payout', 'diplo_start', 'diplo_end', 'diplo_war', 'battle_station_build',
      'battle_station_replace_module', 'battle_station_deflector'],
     ['hiremember', 'firemember', 'news', 'roundmail', 'diplo_start', 'battle_station_build', 'battle_station_replace_module',
      'battle_station_deflector'],
@@ -536,6 +537,8 @@ def manage(y, b, k, kl, now):
     if not leader and k['leader'] not in y.name_index:
         if ranks and is_due(k, 'newcomers', now, 600):     # the player's clan: its ranks stay the player's, newcomers get the lowest
             newcomers(k, kl, lowest_rank(k))
+        if kl.right('payout', k):
+            answer_money(y, b, k, kl, now)                # a bot the player gave the payout right answers the money requests too
         return                                            # an officer bot does not manage the player's clan (you are the leader)
     if ranks:
         if is_due(k, 'rank', now):
@@ -543,6 +546,8 @@ def manage(y, b, k, kl, now):
             newcomers(k, kl, _tier_rank(k, RECRUIT))      # a newcomer has a rank at once, whatever their level
         if is_due(k, 'rol', now):
             assign_roles(y, b, k, kl, now)
+    if not leader and kl.right('payout', k):
+        answer_money(y, b, k, kl, now)                    # fork: whoever holds the payout right answers the money requests, not only the leader
     if not leader and not kl.right('news', k):
         return
     if leader:
@@ -558,7 +563,7 @@ def manage(y, b, k, kl, now):
             make_payout(b, k, kl, now)
         if is_due(k, 'kick', now):
             kick(y, b, k, kl, now)
-    if leader or kl.right('payout', k):
+    if leader:
         answer_money(y, b, k, kl, now)                    # fork: members' money requests (the leader pays from the treasury)
         if is_due(k, 'handover', now) and (hand_over(y, b, k, kl, now) or distribute(y, b, k, kl, now)):
             return
