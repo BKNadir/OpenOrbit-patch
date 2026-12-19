@@ -139,9 +139,10 @@ def read_calls(pilot, now):
 
 
 def fight_for(pilot, a, s, cfg, now):
-    """Fire at whoever attacks ally a (the Helper mode's choice and placement) -> whether there was something to fire at."""
+    """Fire at whoever attacks ally a, or at the alien it fights (the Helper mode's choice and placement) -> whether there was something to
+    fire at. User report 2026-12-20: the hero joined a clan bot and only watched it shoot its aliens (the ally's own target was ignored)."""
     act = pilot.act
-    kind, it = HELPER.pick(pilot, dict(a, firing=False), s, now)
+    kind, it = HELPER.pick(pilot, a, s, now)
     if it is None or kind is None:
         return False
     pilot.mode, pilot.target, pilot.shot = 'fight', it['id'], it['id']
@@ -154,6 +155,13 @@ def fight_for(pilot, a, s, cfg, now):
         act.move_to(p[0], p[1], now)
     pilot.view['ward'] = dict(name=a['name'], hp=int(HELPER.hp_pct(a)))
     return True
+
+
+def repair(pilot, a, s, now):
+    """User request 2026-12-20: the ally helped is repaired with the hero's repair abilities (Aegis, Solace: tasks/helper.HEAL) when hurt.
+    They heal group members only (ship_ability.heal_mates), so the ally must be in the hero's group: invite() asks it."""
+    if a.get('group'):
+        HELPER.heal(pilot, a, s, now)
 
 
 def answer(pilot, s, cfg, now):
@@ -179,6 +187,7 @@ def answer(pilot, s, cfg, now):
             pilot.call = None
         return False
     pilot.errand = ''
+    repair(pilot, a, s, now)
     if fight_for(pilot, a, s, cfg, now):
         c['safe'] = None
         return True
@@ -202,6 +211,7 @@ def rescue(pilot, s, cfg, now):
     if not trouble:
         return False
     a = min(trouble, key=lambda a: B.dist(hx, hy, a['x'], a['y']))
+    repair(pilot, a, s, now)
     if fight_for(pilot, a, s, cfg, now):
         if pilot.__dict__.get('rescued') != a['uid']:
             pilot.rescued = a['uid']

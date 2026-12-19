@@ -167,3 +167,58 @@ class BotLeader(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class FightForAlly(unittest.TestCase):
+    """User report 2026-12-20: the hero answered a clan bot's call, joined it and only watched it shoot its aliens."""
+    def test_the_allys_own_alien_is_fired_at(self):
+        p = pilot()
+        p.cfg['helper']['quick_sec'] = 0
+        shots, moves = [], []
+        p.act.ally_attackers = lambda a, now: ([], [])
+        p.act.attack, p.act.move_to = shots.append, lambda x, y, now: moves.append((x, y))
+        p.act.fire_rocket = lambda *a: None
+        a = dict(id=-5, uid=5, kind='bot', name='Ally', x=1000, y=1000, hp=100, hp_max=100, shield=0, shield_max=0, target=42,
+                 firing=True, dps=500.0, here=True)
+        s = dict(hero=(0, 0), R=650, map=3, npcs=[dict(id=42, x=1300, y=1000, hp=5000, shield=0, ok=True, engaged=False)])
+        self.assertTrue(AL.fight_for(p, a, s, p.cfg, 1000.0))
+        self.assertEqual((shots, p.target), ([42], 42))
+        a['firing'] = False                                                      # nothing fought, nobody attacking: just follow
+        self.assertFalse(AL.fight_for(p, a, s, p.cfg, 1001.0))
+
+    def test_aliens_on_a_bot_ally_are_its_attackers(self):
+        from pilot.act.allies import Allies
+        alien = NS(alive=True, bot=None, bot_target=-5, engaged=False, id=42)
+        other = NS(alive=True, bot=None, bot_target=None, engaged=False, id=43)
+        me = NS(npcs={42: alien, 43: other}, shared=None)
+        act = NS(w=me)
+        aliens, pilots = Allies.ally_attackers(act, dict(id=-5, kind='bot'), 0)
+        self.assertEqual((aliens, pilots), ([42], []))
+
+
+class RepairAlly(unittest.TestCase):
+    """User request 2026-12-20: the hero repairs the ally it helps with its repair abilities (group members only: ship_ability.heal_mates)."""
+    def test_repairs_a_hurt_group_member_only(self):
+        p = pilot()
+        used = []
+        p.act.use_item = lambda item, now: used.append(item) or True
+        s = dict(hero=(0, 0), R=650, map=3, npcs=[])
+        a = dict(id=-5, uid=5, name='Ally', x=300, y=0, hp=30, hp_max=100, group=False)
+        AL.repair(p, a, s, 1000.0)
+        self.assertEqual(used, [])                                     # not in the group: the repair would not reach it
+        a['group'] = True
+        AL.repair(p, a, s, 1000.0)
+        self.assertEqual(used, ['ability_aegis_hp-repair'])
+        a['hp'] = 95
+        AL.repair(p, a, s, 1001.0)
+        self.assertEqual(len(used), 1)                                  # healthy: nothing fired
+
+
+class BotAcceptsItsHelper(unittest.TestCase):
+    def test_a_bot_that_called_for_help_joins_the_clan_mate_who_came(self):
+        import random
+        from bot import society as SO
+        b = NS(help_call_t=1000.0, k={'clan': 7}, r=random.Random(1))
+        o = NS(profile=NS(d={'pilot': {'clanId': 7}}))
+        with patch('bot.interaction.has_promise', lambda *a: False), patch.object(TP, 'find', lambda uid=None, name=None: o):
+            self.assertEqual(sum(SO.decide_group(None, b, 'Me', ME, 1100.0) for _ in range(50)) >= 40, True)

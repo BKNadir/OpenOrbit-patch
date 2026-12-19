@@ -124,6 +124,9 @@ class Allies:
                     x, y = n.mover.pos(now)
                     pilots.append(dict(id=n.id, x=x, y=y, kind='bot'))
                 continue
+            if ally.get('kind') == 'bot' and getattr(n, 'bot_target', None) == ally['id']:     # an alien turned on a player bot (bot/ship.py)
+                aliens.append(n.id)
+                continue
             if o is not None and n.engaged and getattr(n, 'foe', None) is o and not getattr(n, 'passive', False):
                 aliens.append(n.id)
         sh = getattr(w, 'shared', None)

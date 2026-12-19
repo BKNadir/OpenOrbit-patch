@@ -440,6 +440,8 @@ def decide_group(y, b, name, uid, now):
         return True
     import community as TP
     o = TP.find(uid=uid)
+    if o is not None and now - getattr(b, 'help_call_t', -1e9) < 600 and int(o.profile.d['pilot'].get('clanId') or 0) == int(b.k.get('clan') or -1):
+        return b.r.random() < 0.9                        # fork 2026-12-20: it called for help and a clan mate came (repairs need a group)
     lv = int(o.profile.d['pilot'].get('level', 1)) if o is not None else b.level
     diff = abs(lv - b.level)
     p = 0.25 + 0.5 * b.o('sociability') + 0.6 * b.memory.relation(name, now) - 0.04 * max(0, diff - 3) - 0.3 * b.mood['fatigue']
