@@ -578,7 +578,7 @@ async function seCatalog(o = {}) {
       : dr && (SE_DESIGN_SLOTS.includes(o.equip.slot) ? ds === o.equip.slot : !ds));
   if (o.on) entries = entries.filter(([l]) => l.startsWith(o.on));
   if (o.pick) entries = entries.filter(([l, , gy, py, , ds]) => (ds || !/^(ammunition|resource|ship|drone|booster|package|deal)_/.test(l))
-    && (!o.slot || gy === o.slot || py === o.slot || ds === o.slot));
+    && (!o.slot || (o.droneDesign ? ds === o.slot : gy === o.slot || py === o.slot || ds === o.slot)));
   const tally = {}; for (const [, k] of entries) tally[k] = (tally[k] || 0) + 1;
   const categories = ['all', ...SE.catalog.categories.filter(k => tally[k])];
   const st = { multiplier: o.multiplier && tally[o.multiplier] ? o.multiplier : categories.length === 2 ? categories[1] : 'all', search: '', sec: null };
@@ -815,14 +815,15 @@ function seDrones(v) {
 // the same design (or look) on every drone of the selected ship's config: one from the inventory, or from the catalog
 function seDesignAll(v, slot) {
   const g = seShip(v), apply = lid => seApply({ operation: 'design_all', lootId: lid, ship: g.id, config: +SE.config });
-  const kinds = groupItems(v.inventory.filter(e => e.slot === slot).map(e => Object.assign({}, e, { upgrade: 0, level: 0, rng: null })));
+  // drone designs only: a P.E.T. look has the slot name 'visual' too (pet.slot_for), it showed in the drones' "Look on all drones" (fork 2026-12-19)
+  const kinds = groupItems(v.inventory.filter(e => e.slot === slot && !e.pet_slot).map(e => Object.assign({}, e, { upgrade: 0, level: 0, rng: null })));
   const title = slot === 'design' ? T('Design on all drones') : T('Look on all drones');
   const m = modal({ title, wide: true, sub: T('{0} drones, config {1}. Free copies are used first; missing ones are added. What was in that slot goes back to the inventory.', v.drones.length, SE.config), body: [
     kinds.length ? h('div', { class: 'se-selection' }, kinds.map(gr => seItemButton({ class: 'se-selection-item', type: 'button', onclick: () => { m.close(); apply(gr[0].lootId); } },
       gr[0], itemIcon(gr[0].lootId, 56), h('span', { class: 'name' }, itemName(gr[0].lootId)), h('span', { class: 'se-qty' }, '×' + gr.length))))
       : h('div', { class: 'empty' }, icon('box'), h('div', null, T('None in the inventory.'))),
     h('div', { class: 'se-selection-bottom' }, h('span', { class: 'small muted' }, T('Or pick any of them from the catalog.')),
-      btn(T('From the catalog…'), () => { m.close(); seCatalog({ title, slot, pick: apply }); }, 'primary sm', 'plus'))],
+      btn(T('From the catalog…'), () => { m.close(); seCatalog({ title, slot, pick: apply, droneDesign: true }); }, 'primary sm', 'plus'))],
   foot: [btn(T('Close'), () => m.close(), 'ghost')] });
 }
 
