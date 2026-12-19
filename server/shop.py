@@ -740,8 +740,39 @@ class Shop:
         if loot in DRONES and DRONES[loot].get('single'):
             return self.drone_slots(loot) == 0
         if loot.startswith(('package_', 'deal_')):
-            return self.package_done(loot)
+            return self.package_done(loot) or self.pass_package_owned(loot)
+        return self.pass_owned(loot)
+
+    # fork (user request 2026-12-19): a pass or a time-limited pack active on this save leaves the shop, like the official one (it came back after
+    # each purchase); it is listed again when its period ends
+    PASS_BADGES = ('resource_voyagers-vip-badge', 'resource_trinity-vip-badge', 'resource_vog-vanguard')
+    PASSES = ('resource_battle-pass', 'resource_gold-pass', 'resource_ext-gold-pass', 'resource_monthly-deluxe',
+              'resource_recall-pass-vip-badge') + PASS_BADGES
+
+    def pass_owned(self, loot):
+        """A pass or time-limited pack active on this save: Battle Pass bought for the running pass, Gold / Extra Gold Pass of this season,
+        Monthly Deluxe running (its 28 days), Return VIP Badge of the running Return Pass, an event VIP badge held (Voyagers, Trinity Trials,
+        Vanguard of the Vortex of Greed)."""
+        if loot == 'resource_monthly-deluxe':
+            go = self.tickets[2] if self.tickets else None
+            return bool(go is not None and go.deluxe_day() >= 0)
+        if loot == 'resource_recall-pass-vip-badge':
+            return bool((self.p.d.get('return_pass') or {}).get('vip'))
+        if loot == 'resource_battle-pass':
+            bp = self.tickets[1] if self.tickets else None
+            return bool(bp is not None and bp.active() and bp.st.get('purchased'))
+        if loot in ('resource_gold-pass', 'resource_ext-gold-pass'):
+            st = self.p.d.get('season') or {}
+            return bool(st.get('gold' if loot == 'resource_gold-pass' else 'ext'))
+        if loot in self.PASS_BADGES:
+            return self.p.resource(loot) > 0
         return False
+
+    def pass_package_owned(self, loot):
+        """A package holding passes (Gold Pass premium, Monthly Deluxe, VIP badge packages ...) whose passes are all active."""
+        got = self.contents(loot, 1) or []
+        passes = [g for g, n in got if g in self.PASSES]
+        return bool(passes) and all(self.pass_owned(g) for g in passes)
 
     @staticmethod
     def unique_loot(g):
