@@ -49,6 +49,10 @@ def _route(src, dst, company, level, keys, _free):
     return None
 
 
+JUMP_WAIT_SEC = 30            # fork: still shot at this long in the safe zone, the jump CPU is set aside ...
+JUMP_SKIP_SEC = 180           # ... for this long (the portals)
+
+
 class Travel:
     def company(self):
         return int(self.p.d['pilot'].get('factionId') or 1)
@@ -170,6 +174,8 @@ class Travel:
             return None
         if items.jump:
             return 'jumping'                                   # the countdown: the ship stays where it is
+        if now < self.__dict__.get('jump_skip_until', 0):
+            return None                                        # gave up for now: the portals
         import combat_items as CIT
         import extras as EX
         p, here = w.p, int(self.map_id())
@@ -187,6 +193,7 @@ class Travel:
         if plan is None:
             return None
         x, y = w.hero_pos(now)
+        combat = now - w.last_combat < CIT.S['jump_cpu']['combat_sec']
         if not w.in_pvp_peace(x, y):
             spots = [(g['x'], g['y']) for g in w.peace_gates()]
             s = w.home_station()
@@ -196,11 +203,20 @@ class Travel:
                 sx, sy = min(spots, key=lambda q: (q[0] - x) ** 2 + (q[1] - y) ** 2)
                 self.move_to(sx, sy, now)
                 return 'moving'                                # to a safe zone first
+            if combat:
+                return None    # fork (user report 2026-12-19): no safe zone here (another company's map, 4-x): never wait in the open
+                               # under fire, the portals until it is quiet (it stopped in the middle of 2-5 and was shot)
         if self.flying(now):
             self.move_to(x, y, now)                            # stops where it is (inside the zone)
             return 'moving'
-        if now - w.last_combat < CIT.S['jump_cpu']['combat_sec'] or now - items.born < CIT.S['jump_cpu'].get('cooldown_sec', 10):
+        if combat or now - items.born < CIT.S['jump_cpu'].get('cooldown_sec', 10):
+            since = self.__dict__.setdefault('jump_wait_since', now)
+            if now - since > JUMP_WAIT_SEC:                    # still shot at in the zone: the portals for a while
+                self.jump_skip_until = now + JUMP_SKIP_SEC
+                self.__dict__.pop('jump_wait_since', None)
+                return None
             return 'blocked'
+        self.__dict__.pop('jump_wait_since', None)
         if items.start_jump(plan[0], plan[1], now):
             self.route_goal = ([here, plan[0]], now)
             return 'jumping'

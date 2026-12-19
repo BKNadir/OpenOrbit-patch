@@ -114,6 +114,33 @@ class CpuJump(unittest.TestCase):
         self.assertEqual(t.cpu_jump(20, [3, 10, 11, 12, 20], 100.0), 'jumping')
         self.assertEqual(started, [(20, 'ajp')])
 
+    def test_no_safe_zone_under_fire_keeps_to_the_portals(self):
+        # user report 2026-12-19: on 2-5 (another company's map, no safe zone) it stopped in the open and was shot
+        t, started, moves, patches = self.travel(here_safe=False)
+        for x in patches:
+            x.start()
+        self.addCleanup(lambda: [x.stop() for x in patches])
+        t.w.peace_gates = lambda: []
+        t.w.last_combat = 99.0
+        self.assertIsNone(t.cpu_jump(20, [3, 10, 11, 12, 20], 100.0))
+        self.assertEqual((moves, started), ([], []))
+        t.w.last_combat = 0.0                                                    # quiet: it jumps where it is
+        self.assertEqual(t.cpu_jump(20, [3, 10, 11, 12, 20], 100.0), 'jumping')
+
+    def test_shot_at_in_the_zone_gives_up_for_a_while(self):
+        t, started, moves, patches = self.travel(here_safe=True)
+        for x in patches:
+            x.start()
+        self.addCleanup(lambda: [x.stop() for x in patches])
+        route = [3, 10, 11, 12, 20]
+        t.w.last_combat = 1000.0
+        self.assertEqual(t.cpu_jump(20, route, 1000.0), 'blocked')
+        t.w.last_combat = 1000.0 + TR.JUMP_WAIT_SEC                           # still shot at
+        self.assertIsNone(t.cpu_jump(20, route, 1000.0 + TR.JUMP_WAIT_SEC + 1))
+        self.assertIsNone(t.cpu_jump(20, route, 1100.0))                        # set aside: the portals
+        t.w.last_combat = 0.0
+        self.assertEqual(t.cpu_jump(20, route, 1000.0 + TR.JUMP_WAIT_SEC + TR.JUMP_SKIP_SEC + 5), 'jumping')
+
 
 class BotLeader(unittest.TestCase):
     def test_members_follow_or_leave_by_character(self):
