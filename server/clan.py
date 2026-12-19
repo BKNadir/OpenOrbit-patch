@@ -590,6 +590,7 @@ class Clan:
         self.m = None
         self.on_change = None             # joined/left a clan, tag: chat rooms, ship tag (social.py)
         self.cbs = None                   # Clan Battle Station (Ö5; cbs.py): the station tab and its log
+        self.apply_when_full = False      # fork (user request 2026-12-19): a player bot applies to a full clan too (bot/society.py)
         bind(profile, log)
 
     @property
@@ -987,7 +988,7 @@ class Clan:
                 return reply(False, 'err_clan_apply')
             if c['company'] and int(c['company']) != int(self.p.d['pilot'].get('factionId', 0)):     # clan bound to a company
                 return reply(False, 'err_clan_other_fractionID')
-            if is_full(c):
+            if is_full(c) and not self.apply_when_full:
                 return reply(False, 'err_clan_full')
         import inventory as INV
         if INV.spend(self.p, {'currency_credits': APPLICATION_FEE}, 'clan_hl_clan_bewerbung') is None:

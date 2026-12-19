@@ -2297,6 +2297,8 @@ class PlayerSuggestions(unittest.TestCase):
         b.memory.event('Nova', 'helped_me', self.now)
         other = dict(kl, id=kl['id'] + 99, name='Other', tag='OTH', members={'x': {'level': 9}}, applications=[], rejected=[], description='')
         self.assertIs(society.pick_clan(self.y, b, [other, kl]), kl)
+        big = dict(other, members={'m%d' % i: {'level': 9} for i in range(80)})       # fork: a full clan too (past any member limit)
+        self.assertIs(society.pick_clan(self.y, b, [big]), big)
         messages = set()
         for i in range(30):
             b.r.seed(i)

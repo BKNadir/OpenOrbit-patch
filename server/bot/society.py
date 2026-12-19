@@ -507,7 +507,9 @@ def clan_actions(y, b, now):
             candidate = pick_clan(y, b, list(KL.CLANS.values()))
             if candidate is not None and b.k['credits'] >= KL.APPLICATION_FEE * 3:
                 msg = application_text(b, candidate, now)
-                KL.Clan(p, log=y.log).handle('ApplyClanRequest', {'clanId': candidate['id'], 'message': msg})
+                kl = KL.Clan(p, log=y.log)
+                kl.apply_when_full = True                    # fork: even past the clan member limit
+                kl.handle('ApplyClanRequest', {'clanId': candidate['id'], 'message': msg})
                 _refund(b)
                 b.event('applied_to_clan', now, clan=candidate['name'])
         return
@@ -674,16 +676,15 @@ def _clan_relation(y, b, c, now):
 
 def pick_clan(y, b, clans):
     """The clan that best fits the bot's personality: same company, close to its members' average level, PvP/PvE description, member count
-    (a crowd attracts but it is not full). A bot with a pending or rejected application does not apply again."""
+    (a crowd attracts; fork: a full clan too, past the game settings' member limit). A bot with a pending or rejected application does not
+    apply again."""
     candidates = []
     for c in clans:
         if any(str(x.get('name', '')).lower() == b.name.lower() for x in c.get('applications', [])):
             return None
         if c.get('company') and c['company'] != b.company or b.name.lower() in [str(r).lower() for r in c.get('rejected', [])]:
             continue
-        uy = list(c['members'].values())
-        if len(uy) >= 50:
-            continue
+        uy = list(c['members'].values())     # fork (user request 2026-12-19): a full clan too (it was left out past 50 members)
         avg = sum(int(u.get('level', 1)) for u in uy) / max(1, len(uy))
         pvp = 'pvp' in str(c.get('description', '')).lower()
         affinity = 1.0 - abs(avg - b.level) / 12.0 + (0.3 if pvp == (b.o('aggression') > 0.6) else 0) + min(0.3, len(uy) / 30.0)

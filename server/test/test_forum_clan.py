@@ -62,6 +62,9 @@ def application():
     try:
         r = ok(KL.Clan(third, lambda s: None).handle('ApplyClanRequest', dict(clanId=cid, message='')), 'ApplyClanCommand')
         assert not r['success'] and key(r['errorMsg']) == SHP.BASEKEY['err_clan_full']
+        bot_like = KL.Clan(third, lambda s: None)
+        bot_like.apply_when_full = True                                       # fork: a player bot applies to a full clan too
+        assert ok(bot_like.handle('ApplyClanRequest', dict(clanId=cid, message='')), 'ApplyClanCommand')['success']
     finally:
         SET.get = old_get
     assert not KL.is_full(k)                                                  # fork default (clan_unlimited on): no limit
