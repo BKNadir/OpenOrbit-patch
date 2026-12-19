@@ -10,7 +10,8 @@ the ship flies to while firing at the aliens attacking it on the way (defend_sho
 hero, a nearby box, a new target, patrol.
 Movement in a fight (fight_move): the band kept from the target (keep_band) starts outside its attack range ('range': the game's firing range,
 npc.json, or the player's longer npc_ranges value; plus range_gap) when the laser reaches that far, never closer than kite_min nor farther than kite_max
-of R. With 'circle' (DarkBot's way) the ship circles the target without stopping: a chasing alien aims at where the ship was and keeps lagging
+of R (fork, long panel weapon range: from just past its range to kite_max of R; there, out of every threat zone, the ship stays still and
+when it has to move it circles just past the target's range, move_band). With 'circle' (DarkBot's way) the ship circles the target without stopping: a chasing alien aims at where the ship was and keeps lagging
 behind, and the direction is the one whose way ahead crosses fewer other aliens' ranges. Without it, or far from the target, the ship stays
 still inside the band, otherwise flies to the best point of a ring around the target, scored by the threats (aliens attacking the hero out to
 their range, aggressive aliens nearby), the map edges and the distance to fly. Several aliens attacking: the one that deals the most damage
@@ -37,6 +38,7 @@ LURE_HITS = 4               # a lure only if HP + shield take this many shots of
 LURE_W = 6000               # a target only a lure can reach counts as this much farther
 DIP_HP, DIP_HITS = 70, 20   # a dip into a short rocket range (rocket_band): HP at this % or more, HP + shield for this many of the target's shots
 DIP_IN, DIP_OUT = 0.96, 0.995    # the dip's band, share of the rocket's range (just inside it: the least time in the alien's range)
+KITE_REF = 600              # the game's laser range: the narrow bands are measured on it with a long panel weapon range
 BAND_MIN = 0.03             # the narrowest keep band, share of R (a target whose range is out of the laser's reach: the band's outer edge)
 APPROACH = 250              # farther than the band's outer edge by this: flying in to the ring's best point, not circling yet
 CIRCLE_LOOK = 0.625         # s of flight (the ship's and the target's speed) between the ship and the next point of the circle (DarkBot)
@@ -319,7 +321,7 @@ def in_statics(s, x, y):
 def outside_spot(s, cfg, t):
     """The point of the band kept around t (keep_band) nearest to the ship, outside every immobile alien's zone and every wall, or None."""
     hx, hy = s['hero']
-    rmin, rmax = keep_band(s, cfg, t)
+    rmin, rmax = move_band(s, cfg, t)
     best, best_d = None, None
     for f in (rmin + rmax) / 2, rmax, rmin:
         for k in range(RING_POINTS * 2):
@@ -388,29 +390,39 @@ def pick_fight_box(s, cfg, thr):
     return by_way(s, boxes, box_score(cfg))
 
 
-KITE_CAP = 900               # fork: the range the band is measured on is at most this (or just past the target's own range)
+KITE_CAP = 900               # fork: with a laser range up to this (the game's, no long panel weapon range) the band is the original one
+MOVE_W = 250                # fork: with a longer one, the part of the band the ship circles in (its inner edge: just outside the target's range)
 
 
-def kite_range(s, cfg, t):
-    """The laser range the kept band is measured on (fork, user report 2026-12-17): the real one up to KITE_CAP, or just past t's own firing
-    range plus range_gap when that is farther. With the panel's weapon range at x100 (60,000) the band was 48,000..57,000 away from the
-    target, so the ship flew off into the map's corners while it fired; the lasers still reach from the nearer band."""
-    R = s['R']
-    if R <= KITE_CAP:
-        return R
-    return min(R, max(KITE_CAP, (rng(t) + cfg.get('range_gap', 0)) / max(0.1, cfg['kite_min']) + 50))
+def long_range(s):
+    """The panel's weapon range puts the laser range past KITE_CAP (fork)."""
+    return s['R'] > KITE_CAP
 
 
 def keep_band(s, cfg, t):
-    """(closest, farthest) distance to keep from t: kite_min..kite_max of the laser range (kite_range), its inner edge pushed out past t's
-    attack range plus range_gap while the laser still reaches (a target firing farther than that: the band's outer edge, the least time in
-    its range). A rocket dip (rocket_band: cfg 'dip') is kept as it is."""
-    R = kite_range(s, cfg, t)
+    """(closest, farthest) distance to keep from t: kite_min..kite_max of the laser range, its inner edge pushed out past t's attack range
+    plus range_gap while the laser still reaches (a target firing farther than that: the band's outer edge, the least time in its range).
+    With a long weapon range (long_range; fork, user request 2026-12-19): from just past t's attack range plus range_gap to kite_max of R,
+    and the ship stays where it is while it is in there out of every threat zone (fight_move). A rocket dip (rocket_band: cfg 'dip') is
+    kept as it is."""
+    R = s['R']
     lo, hi = cfg['kite_min'] * R, cfg['kite_max'] * R
     if cfg.get('dip'):
         return lo, hi
+    if long_range(s):
+        lo = rng(t) + cfg.get('range_gap', 0) if rng(t) else cfg['kite_min'] * KITE_REF
+        return min(lo, hi - BAND_MIN * KITE_REF), hi
     inner = min(max(lo, rng(t) + cfg.get('range_gap', 0)), hi - BAND_MIN * R)
     return max(lo, inner), hi
+
+
+def move_band(s, cfg, t):
+    """The part of keep_band the ship circles in and flies to: the whole band (the original), with a long weapon range its inner edge plus
+    MOVE_W (it no longer flies tens of thousands of units off into the map's corners, user report 2026-12-17)."""
+    lo, hi = keep_band(s, cfg, t)
+    if not long_range(s) or cfg.get('dip'):
+        return lo, hi
+    return lo, min(hi, lo + MOVE_W)
 
 
 def fight_move(s, cfg, t, thr, direction=1):
@@ -418,9 +430,14 @@ def fight_move(s, cfg, t, thr, direction=1):
     from t, without 'circle', or inside an immobile alien's zone: kite_point. Otherwise circle_point."""
     hx, hy = s['hero']
     rmin, rmax = keep_band(s, cfg, t)
-    if not cfg.get('circle') or dist(hx, hy, t['x'], t['y']) > rmax + APPROACH or in_statics(s, hx, hy):
+    d = dist(hx, hy, t['x'], t['y'])
+    if (long_range(s) and rmin <= d <= rmax and not cfg.get('dip') and danger(hx, hy, thr) == 0 and area_cost(hx, hy, cfg) == 0
+            and not in_statics(s, hx, hy)):
+        return None, direction             # fork, long weapon range: in reach and out of every alien's range, the ship stays where it is
+    mlo, mhi = move_band(s, cfg, t)
+    if not cfg.get('circle') or d > mhi + APPROACH or in_statics(s, hx, hy):
         return kite_point(s, cfg, t, thr), direction
-    return circle_point(s, cfg, t, thr, rmin, rmax, direction)
+    return circle_point(s, cfg, t, thr, mlo, mhi, direction)
 
 
 def _spot_cost(s, cfg, thr, x, y):
@@ -503,7 +520,7 @@ def kite_point(s, cfg, t, thr):
     d = dist(hx, hy, t['x'], t['y'])
     if rmin <= d <= rmax and danger(hx, hy, thr) == 0 and area_cost(hx, hy, cfg) == 0:
         return None
-    ideal = (rmin + rmax) / 2
+    ideal = sum(move_band(s, cfg, t)) / 2
     best = _ring_point(s, cfg, t, thr, ideal)
     if best is None and s.get('statics'):              # the ideal ring is in an immobile alien's zone: the band's edge outside it
         best = outside_spot(s, cfg, t)
@@ -520,7 +537,7 @@ def rocket_band(s, cfg, t, thr, reach):
     and a dip would only add hits; SW4 measurement), the ship takes its fire easily (HP at DIP_HP % or more, HP + shield for DIP_HITS of its shots) and
     no other alien's zone covers the target (thr: the threats but t); cfg otherwise. Once the rocket is gone the band is the normal one
     again: the ship backs off."""
-    R, (hx, hy) = kite_range(s, cfg, t), s['hero']
+    R, (hx, hy) = s['R'], s['hero']
     if not reach or reach >= keep_band(s, cfg, t)[0] or dist(hx, hy, t['x'], t['y']) <= reach:
         return cfg
     if (not t.get('aggressive') or hp_pct(s) < DIP_HP or s['hp'] + s.get('shield', 0) < DIP_HITS * t.get('damage', 0)

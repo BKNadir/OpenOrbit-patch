@@ -185,6 +185,30 @@ class Decisions(unittest.TestCase):
         self.assertIsNotNone(p)
         self.assertFalse(B.in_rect(p[0], p[1], c['avoid'][0]))
 
+    def test_fight_band_within_reach_and_out_of_the_targets_range(self):
+        # user request 2026-12-19: within the weapon range, out of the target's when it can be; otherwise at the weapon range's edge
+        c = cfg(circle=True)
+        t = npc(1, 5000, 5000, range=500, aggressive=True, engaged=True)
+        long = dict(snap([t], hero=(5000, 7000)), R=60000)                       # x100 weapon range, 2000 away: stays there
+        self.assertIsNone(B.fight_move(long, c, t, [])[0])
+        lo, hi = B.keep_band(long, c, t)
+        self.assertEqual(lo, 500 + c['range_gap'])
+        self.assertGreater(hi, 50000)
+        close = dict(long, hero=(5000, 5300))                                       # inside its range: moves out, just past it
+        p = B.fight_move(close, c, t, [])[0]
+        self.assertIsNotNone(p)
+        self.assertTrue(500 < B.dist(p[0], p[1], 5000, 5000) < 1000, p)
+        short = dict(snap([t], hero=(5000, 5420)), R=450)                         # its range is longer: at its own range's edge, circling
+        lo, hi = B.keep_band(short, c, t)
+        self.assertLessEqual(hi, 450)
+        self.assertGreater(lo, 400)
+        self.assertIsNotNone(B.fight_move(short, c, t, [])[0])
+        game = snap([t], hero=(5000, 5565))                                       # the game's range (600): the original band, circling
+        self.assertEqual(B.keep_band(game, c, t), (max(c['kite_min'] * 600, min(560, c['kite_max'] * 600 - 18)), c['kite_max'] * 600))
+        self.assertIsNotNone(B.fight_move(game, c, t, [])[0])
+        threat = [(5000, 7300, 600)]                                              # long range but another alien's zone: moves away
+        self.assertIsNotNone(B.fight_move(dict(long, hero=(5000, 7000)), c, t, threat)[0])
+
     def test_patrol_stays_in_the_work_area(self):
         s = snap(hero=(2000, 2000))
         w = [10000, 6000, 14000, 9000]
