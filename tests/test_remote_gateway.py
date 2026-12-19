@@ -265,3 +265,87 @@ class Frames(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class FakeChannel(BaseHTTPRequestHandler):
+    """panel_channel.py: answers with what it was asked (route, record, body)."""
+    def log_message(self, *a):
+        pass
+
+    def answer(self, body):
+        from urllib.parse import parse_qs, urlparse
+        u = urlparse(self.path)
+        if self.headers.get('X-Anahtar') != 'CK':
+            code, out = 403, {'error': 'key'}
+        elif u.path == '/skylab':
+            code, out = 409, {'error': 'game not connected'}
+        else:
+            code, out = 200, {'route': u.path, 'q': {k: v[0] for k, v in parse_qs(u.query).items()}, 'body': body}
+        data = json.dumps(out).encode()
+        self.send_response(code)
+        self.send_header('Content-Length', str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        self.answer(None)
+
+    def do_POST(self):
+        self.answer(json.loads(self.rfile.read(int(self.headers['Content-Length']))))
+
+
+class GameMenus(unittest.TestCase):
+    """The panel's in-game menus for the OpenOrbit client (fork 2026-12-20): /menus/ serves the panel page in its remote mode,
+    /menus/api/game/* reaches the panel channel for the save joined with the session (?record=), and nothing without a session."""
+    @classmethod
+    def setUpClass(cls):
+        Gateway.setUpClass.__func__(cls)
+        ch = http_server(FakeChannel)
+        cls.old_key = GW.channel_key
+        GW.channel_key = lambda: {'port': ch.server_address[1], 'key': 'CK'}
+        with GW.LOCK:
+            GW.SESSIONS['T' * 24] = 'mdluffy'
+
+    @classmethod
+    def tearDownClass(cls):
+        GW.channel_key = cls.old_key
+        with GW.LOCK:
+            GW.SESSIONS.pop('T' * 24, None)
+
+    call = Gateway.call
+
+    def menu(self, path, body=None, session='T' * 24):
+        req = Request(self.base + '/menus/api/' + path, data=None if body is None else json.dumps(body).encode(),
+                      method='POST' if body is not None else 'GET', headers={'X-Session': session} if session else {})
+        try:
+            with OPENER.open(req, timeout=5) as r:
+                return r.status, json.loads(r.read())
+        except HTTPError as e:
+            return e.code, json.loads(e.read())
+
+    def test_page_in_remote_mode(self):
+        code, data, h = self.call('/menus/')
+        self.assertEqual(code, 200)
+        self.assertIn(b'<meta name="remote-menus" content="1">', data)
+        self.assertNotIn(b'{{BELIRTEC}}', data)
+        self.assertEqual(self.call('/menus/panel.js')[0], 200)
+        self.assertEqual(self.call('/menus/fr.json')[0], 200)
+        self.assertEqual(self.call('/menus/../remote_gateway.py')[0], 404)
+        self.assertEqual(self.call('/menus/%2e%2e/remote_gateway.py')[0], 404)
+
+    def test_menus_reach_the_joined_save(self):
+        code, out = self.menu('game/hangar?ship=3&x=1')
+        self.assertEqual(code, 200)
+        self.assertEqual((out['route'], out['q']), ('/hangar', {'ship': '3', 'record': 'mdluffy'}))
+        code, out = self.menu('game/buy', {'lootId': 'ammunition_laser_lcb-10', 'category': 'ammo', 'amount': 1000, 'evil': 1})
+        self.assertEqual((code, out['route'], out['q']['record']), (200, '/shop/buy', 'mdluffy'))
+        self.assertEqual(out['body'], {'lootId': 'ammunition_laser_lcb-10', 'category': 'ammo', 'amount': 1000, 'level': None})
+        self.assertEqual(self.menu('game/auction/bid', {'loot': 'x', 'price': 5})[1]['route'], '/auction/bid')
+        self.assertEqual(self.menu('game/skylab')[0], 409)                      # not logged in to the game yet
+        self.assertEqual(self.menu('languages')[0], 200)
+
+    def test_no_session_no_menus(self):
+        self.assertEqual(self.menu('game/shop', session=None)[0], 401)
+        self.assertEqual(self.menu('game/shop', session='nope')[0], 401)
+        self.assertEqual(self.menu('game/bot/edit', {})[0], 404)               # only the menus' routes
+        self.assertEqual(self.menu('game/season')[0], 404)

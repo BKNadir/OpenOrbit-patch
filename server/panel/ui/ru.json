@@ -3840,5 +3840,6 @@
 "{0} calls for help on {1}: on my way.": "{0} зовёт на помощь на {1}: иду.",
 "{0} is safe.": "{0} в безопасности.",
 "{0} keeps dying: told to stay close.": "{0} постоянно гибнет: велено держаться рядом.",
-"{0} kicked from the group: killed {1} times.": "{0} исключён из группы: уничтожен {1} раз."
+"{0} kicked from the group: killed {1} times.": "{0} исключён из группы: уничтожен {1} раз.",
+"Play the save from the OpenOrbit client first.": "Сначала запустите это сохранение из клиента OpenOrbit."
 }

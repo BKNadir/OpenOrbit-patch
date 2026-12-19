@@ -15,6 +15,11 @@ player plays a save of this server (the saves stay on the server), the same way 
   GET  /api/profile?session=          the profile of a joined save (the client's web login cookies are made on the server)
   *    /web8090/<path>, /web80/<path>  the web login (web.py), passed through
   GET  /ws/game, /ws/chat             WebSocket bridges
+  GET  /menus/<file>                  (fork 2026-12-20) the panel's in-game menus (Shop, Hangar, Skylab, Auction) for the client: the
+                                      panel's own page and scripts (panel/ui) in its remote mode (panel.js REMOTE)
+  *    /menus/api/game/<route>        those menus' requests for the save of a session joined here (X-Session header): through the game
+                                      server's panel channel (panel_channel.py, ?record=<save>), as the panel does for its own player
+  GET  /menus/api/languages           the panel's languages
 
 No accounts yet: every save of the server is listed (accounts and their saves come later). An optional server password (password) is
 asked by /api/join. HTTPS: put the gateway behind a reverse proxy (SWAG, Caddy, nginx: plain HTTP inside, WebSocket upgrade allowed) or
@@ -35,6 +40,19 @@ import paths as PTH          # noqa: E402
 import websocket as WS       # noqa: E402
 
 PLUGIN = os.path.join(HERE, 'panel', 'plugin', 'OpenOrbitPatch.dll')
+UI_DIR = os.path.join(HERE, 'panel', 'ui')
+TYPES = {'.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'application/javascript; charset=utf-8',
+         '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2'}
+# the menus' requests -> the panel channel's routes (panel.py h_get / h_post: the same fields)
+MENU_GET = {'shop': '/shop', 'hangar': '/hangar', 'skylab': '/skylab', 'auction': '/auction', 'auction/events': '/auction/events'}
+MENU_POST = {'buy': ('/shop/buy', ('lootId', 'category', 'amount', 'level')), 'shop/subscribe': ('/shop/subscribe', ('lootId', 'category')),
+             'hangar/move': ('/hangar/move', ('ship', 'config', 'item', 'direction', 'target', 'drone', 'set')),
+             'hangar/action': ('/hangar/action', ('operation', 'ship', 'config', 'target_ship', 'favorite', 'items', 'drone', 'name', 'slot',
+                                                  'item', 'ammunition', 'lootId')),
+             'hangar/design': ('/hangar/design', ('ship', 'lootId')), 'hangar/activate': ('/hangar/activate', ('ship',)),
+             'skylab/action': ('/skylab/action', ('module', 'operation', 'mod', 'amounts')), 'skylab/robot': ('/skylab/robot', ('module', 'tip'))}
+MENU_POST.update({'auction/' + k: ('/auction/' + k, ('type', 'loot', 'price', 'lots', 'maximum', 'when_outbid', 'min'))
+                  for k in ('bid', 'all', 'instant', 'auto', 'alarm')})
 PROTOCOL = 1                  # version of this API: the OpenOrbit client checks it
 GAME, CHAT = ('127.0.0.1', 8081), ('127.0.0.1', 7771)
 WEB = {'web8090': 8090, 'web80': 80}
@@ -173,6 +191,69 @@ def profile(sid):
     return 200, {'save': save, 'profile': _json(os.path.join(CFG['saves'], save, 'profile.json'))}
 
 
+def channel_key():
+    """The game server's panel channel: {'port', 'key'} (panel_channel.py writes it when the game starts) or None."""
+    return _json(os.path.join(PTH.LOGS, 'panel_channel.json'))
+
+
+def channel(route, query, body, save):
+    """A request to the game server's panel channel for a joined save -> (status code, response)."""
+    k = channel_key()
+    if not k:
+        return 503, {'error': ('The game is not running.',)}
+    from urllib.parse import urlencode
+    q = dict(query, record=save)
+    req = Request('http://127.0.0.1:%d%s?%s' % (k['port'], route, urlencode(q)), data=None if body is None else json.dumps(body).encode('utf8'),
+                  headers={'X-Anahtar': k['key'], 'Content-Type': 'application/json'}, method='GET' if body is None else 'POST')
+    try:
+        with OPENER.open(req, timeout=15) as r:
+            return 200, json.load(r)
+    except HTTPError as e:
+        if e.code == 409:
+            return 409, {'error': ('Opens once you have logged in to the game.',)}
+        return e.code, {'error': ('The game server refused the request (%s).', e.code)}
+    except (URLError, OSError):
+        return 502, {'error': ('Could not connect to the game server.',)}
+
+
+def _lang():
+    if os.path.join(HERE, 'panel') not in sys.path:
+        sys.path.append(os.path.join(HERE, 'panel'))
+    import lang as D
+    return D
+
+
+def menus(method, sub, query, raw, session, lang=None):
+    """/menus/api/<sub> -> (status code, response): the in-game menus of the save joined with this session; errors in the panel's
+    language `lang` (the client's)."""
+    if sub == 'languages':
+        return 200, {'languages': _lang().entries()}
+    code, out = _menus(method, sub, query, raw, session)
+    if code != 200 and isinstance(out.get('error'), tuple):
+        text, *args = out['error']
+        text = _lang().mapping(lang if lang in _lang().LANGUAGES else 'en').get(text) or text
+        out['error'] = text % tuple(args) if args else text
+    return code, out
+
+
+def _menus(method, sub, query, raw, session):
+    with LOCK:
+        save = SESSIONS.get(session or '')
+    if not save:
+        return 401, {'error': ('Play the save from the OpenOrbit client first.',)}   # 401: the panel page reloads on a 403
+    if not sub.startswith('game/'):
+        return 404, {'error': ('Unknown request: %s', sub)}
+    sub = sub[len('game/'):]
+    if method == 'GET' and sub in MENU_GET:
+        q = {k: v for k, v in query.items() if k in ('ship', 'last')}
+        return channel(MENU_GET[sub], q, None, save)
+    if method == 'POST' and sub in MENU_POST:
+        route, fields = MENU_POST[sub]
+        b = json.loads(raw.decode('utf8') or '{}')
+        return channel(route, {}, {k: b.get(k) for k in fields} if isinstance(b, dict) else {}, save)
+    return 404, {'error': ('Unknown request: %s', sub)}
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
     server_version = 'OpenOrbitGateway'
@@ -213,6 +294,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.forward(WEB[parts[0]], '/' + (parts[1] if len(parts) > 1 else '') + ('?' + u.query if u.query else ''))
         if u.path in ('/ws/game', '/ws/chat'):
             return self.websocket(GAME if u.path == '/ws/game' else CHAT)
+        if u.path == '/menus' or u.path.startswith('/menus/'):
+            return self.menus(u)
         try:
             if self.command == 'GET' and u.path == '/api/info':
                 return self.reply(200, {'name': CFG['name'], 'client_version': client_version(), 'protocol': PROTOCOL,
@@ -231,6 +314,33 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(404, {'error': 'path', 'message': 'Not found.'})
 
     do_GET = do_POST = do_PUT = do_HEAD = route
+
+    def menus(self, u):
+        """The panel's in-game menus for the OpenOrbit client (the module docstring)."""
+        sub = u.path[len('/menus'):].lstrip('/')
+        if sub.startswith('api/'):
+            try:
+                raw = self.body() if self.command == 'POST' else b''
+                code, out = menus(self.command, sub[4:], {k: v[0] for k, v in parse_qs(u.query).items()}, raw, self.headers.get('X-Session'),
+                                  self.headers.get('X-Lang'))
+            except ValueError as e:
+                code, out = 400, {'error': str(e)}
+            return self.reply(code, out)
+        name = sub or 'index.html'
+        p = os.path.normpath(os.path.join(UI_DIR, name))
+        if not p.startswith(UI_DIR + os.sep) or not os.path.isfile(p) or self.command not in ('GET', 'HEAD'):
+            return self.reply(404, {'error': 'path', 'message': 'Not found.'})
+        with open(p, 'rb') as fh:
+            data = fh.read()
+        if name == 'index.html':                      # the panel's page in its remote mode: no panel token, the menus only
+            data = data.replace(b'{{BELIRTEC}}', b'').replace(b'<meta charset="utf-8">', b'<meta charset="utf-8">\n<meta name="remote-menus" content="1">')
+        self.send_response(200)
+        self.send_header('Content-Type', TYPES.get(os.path.splitext(p)[1], 'application/octet-stream'))
+        self.send_header('Content-Length', str(len(data)))
+        self.send_header('Cache-Control', 'no-cache')
+        self.end_headers()
+        if self.command != 'HEAD':
+            self.wfile.write(data)
 
     def forward(self, port, path):
         """The web login (web.py) on this computer, passed through: method, headers (cookies included) and body as they came."""

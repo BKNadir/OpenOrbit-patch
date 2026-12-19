@@ -36,6 +36,8 @@ Safe zone: in game equipment changes only at the station (with the panel's "Hang
   POST /auction/auto {type, loot, maximum}  auto-bid rule (maximum 0: off; auction.auto)
   POST /auction/alarm {type, loot, when_outbid, min}  alarm rule (removed if both are empty)
   GET  /auction/events?last=<no>  events after this number (the panel's notifications)
+  ?record=<save>  (fork 2026-12-20) on any route: the session of that save's extra player (multiplayer.add_local: an extra client, or a
+                 remote player through remote_gateway.py's game menus) instead of the server's own player
   GET  /season   the seasons of the Season Pass (season.catalog: running, paused, new, finished); the panel changes the season
                  only while the game is closed (profile_tool.py season)
 """
@@ -60,7 +62,18 @@ class Error(Exception):
         self.code = code
 
 
+_REC = threading.local()           # fork: the save a request is for (?record=), else the server's own player
+
+
 def session(game):
+    rec = getattr(_REC, 'record', None)
+    if rec:
+        import multiplayer as MP
+        y = next((y for y in MP.local_players() if y.save == rec), None)
+        s = y.session if y is not None else None
+        if s is None or s.profile is None or getattr(s, 'shop', None) is None:
+            raise Error(409, 'game not connected')
+        return s
     s = game.CURRENT
     if s is None or s.profile is None or getattr(s, 'shop', None) is None:
         raise Error(409, 'game not connected')
@@ -536,6 +549,7 @@ def start(game, folder, log=print):
         def _handle(self, fn):
             if not secrets.compare_digest(self.headers.get('X-Anahtar') or '', key):
                 return self._reply(403, {'error': 'key'})
+            _REC.record = (parse_qs(urlparse(self.path).query).get('record') or [None])[0]
             try:
                 return self._reply(200, fn())
             except Error as e:
@@ -543,6 +557,8 @@ def start(game, folder, log=print):
             except Exception as e:
                 log('panel channel: error in %s: %r' % (self.path, e))
                 return self._reply(500, {'error': repr(e)})
+            finally:
+                _REC.record = None
 
         def do_GET(self):
             u = urlparse(self.path)
@@ -575,8 +591,9 @@ def start(game, folder, log=print):
                       '/auction/instant': instant, '/auction/auto': lambda g, b: rule(g, b, 'auto'),
                       '/auction/alarm': lambda g, b: rule(g, b, 'alarms'), '/bot/name_log': bot_name_log,
                       '/bot/detail': bot_detail, '/bot/edit': edit_bot}
-            if self.path in paths and isinstance(b, dict):
-                return self._handle(lambda: paths[self.path](game, b))
+            path = urlparse(self.path).path
+            if path in paths and isinstance(b, dict):
+                return self._handle(lambda: paths[path](game, b))
             self._reply(404, {'error': 'none'})
 
     try:

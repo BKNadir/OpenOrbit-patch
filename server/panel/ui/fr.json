@@ -3840,5 +3840,6 @@
 "{0} calls for help on {1}: on my way.": "{0} appelle à l'aide sur {1} : j'arrive.",
 "{0} is safe.": "{0} est hors de danger.",
 "{0} keeps dying: told to stay close.": "{0} meurt sans arrêt : consigne de rester près.",
-"{0} kicked from the group: killed {1} times.": "{0} exclu du groupe : détruit {1} fois."
+"{0} kicked from the group: killed {1} times.": "{0} exclu du groupe : détruit {1} fois.",
+"Play the save from the OpenOrbit client first.": "Lancez d'abord cette sauvegarde depuis le client OpenOrbit."
 }

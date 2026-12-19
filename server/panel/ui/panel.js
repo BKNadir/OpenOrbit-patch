@@ -11,6 +11,9 @@ const $ = (s, r = document) => r.querySelector(s);
 // ------------------------------------------------------------------ dil
 // languages: /api/languages (lang.py LANGUAGES); text not in the dictionary stays in English (the source)
 const I18N = { lang: 'tr', dict: {}, list: [{ code: 'tr', name: 'Türkçe', local: 'tr-TR', coverage: 100 }, { code: 'en', name: 'English', local: 'en-US', coverage: 100 }] };
+// fork (user request 2026-12-20): the remote mode, the OpenOrbit client's in-game menus: this page served by the server's remote gateway
+// (remote_gateway.py /menus/), through the client (its requests carry the joined save); only Shop, Hangar, Skylab, Auction
+const REMOTE = !!document.querySelector('meta[name="remote-menus"]');
 function T(s, ...a) {
   let r = I18N.dict[s] ?? s;
   if (a.length) r = r.replace(/\{(\d+)\}/g, (m, i) => a[+i] == null ? '' : String(a[+i]));
@@ -155,7 +158,7 @@ const lvl = v => T('Lv') + ' ' + (v ?? '?');
 
 // ------------------------------------------------------------------ API
 async function api(path, body) {
-  const opt = { headers: { 'X-Panel-Token': TOKEN } };
+  const opt = { headers: REMOTE ? { 'X-Lang': I18N.lang } : { 'X-Panel-Token': TOKEN } };   // REMOTE: errors in the client's language
   if (body !== undefined) {
     opt.method = 'POST'; opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body);
   }
@@ -258,6 +261,12 @@ const S = { state: null, page: null, sig: {}, timers: [] };
 
 function buildNav() {
   const nav = $('#nav');
+  if (REMOTE) {
+    nav.replaceChildren(h('div', { class: 'nav-game', id: 'nav-game' }, h('div', { class: 'nav-title' }, T('In-game')),
+      PAGES.filter(p => p.game).map(p => h('button', { 'data-page': p.id, class: p.id === S.page ? 'active' : null, onclick: () => go(p.id) },
+        GI.index?.sprite[p.sprite] ? sprite(p.sprite, 18) : icon(p.ic), h('span', null, T(p.name))))));
+    return;
+  }
   const navBtn = p => h('button', { 'data-page': p.id, class: p.id === S.page ? 'active' : null, onclick: () => go(p.id) },
     p.game && GI.index?.sprite[p.sprite] ? sprite(p.sprite, 18) : icon(p.ic),
     h('span', null, T(p.name)), p.beta ? h('span', { class: 'beta-label' }, 'Beta') : null,
@@ -267,7 +276,7 @@ function buildNav() {
       PAGES.filter(p => p.game).map(navBtn)));
 }
 function go(id, push = true) {
-  if (!PAGES.find(p => p.id === id)) id = 'play';
+  if (!PAGES.find(p => p.id === id && (!REMOTE || p.game))) id = REMOTE ? 'shop' : 'play';
   S.timers.forEach(clearInterval); S.timers = [];
   S.page = id; S.sig = {}; document.body.dataset.page = id;      // the page title's scene (panel.css .topbar)
   if (push && location.hash !== '#' + id) history.replaceState(null, '', '#' + id);
@@ -287,6 +296,7 @@ const stCls = v => v === 'on' ? 'ok' : v === 'crashed' ? 'err' : '';
 const stText = v => ({ on: T('On'), off: T('Off'), crashed: T('Crashed') }[v] || v);
 
 function renderChrome() {
+  if (REMOTE) return;                                     // the client's menus: no panel status
   const d = S.state, st = srvState(d);
   const side = $('#side-status');
   side.replaceChildren(
@@ -530,7 +540,7 @@ async function prepareImages(stay) {
   if (S.page !== 'play' && !stay) go('play');
   else S.sig.play = null;                         // the next status poll draws the steps
 }
-const imagesButton = (cls = 'sm') => btn(T('Prepare the game images'), () => prepareImages(), cls, 'zap');
+const imagesButton = (cls = 'sm') => REMOTE ? null : btn(T('Prepare the game images'), () => prepareImages(), cls, 'zap');
 
 // ---- live status (the game server's live_status.json; live_status.py, /api/live)
 async function liveTick() {
@@ -2459,7 +2469,7 @@ const GAME_PAGES = [['shop', N('Shop'), 'shop_normal', 'cart'], ['hangar', N('Ha
 function gameHeader(v, page, ...extras) {
   const currency = (name, n) => h('span', { class: 'pill shop-currency' }, art('source_' + name, 'shop-resource'), h('b', null, fmtN(n)));
   return h('div', { class: 'card game-top' },
-    h('div', { class: 'game-tabs' }, GAME_PAGES.map(([id, name, sp, iconEl]) => h('button', { class: 'game-tab' + (id === page ? ' on' : ''), type: 'button',
+    h('div', { class: 'game-tabs' }, GAME_PAGES.filter(([id]) => !REMOTE || PAGES.some(p => p.id === id && p.game)).map(([id, name, sp, iconEl]) => h('button', { class: 'game-tab' + (id === page ? ' on' : ''), type: 'button',
       onclick: () => id !== page && go(id) }, GI.index?.sprite[sp] ? sprite(sp, 22) : icon(iconEl), h('span', null, T(name))))),
     h('div', { class: 'row wrap', style: { gap: '8px', justifyContent: 'flex-end' } }, currency('credits', v.credits), currency('uridium', v.uridium),
       h('span', { class: 'pill ' + (v.in_station ? 'game-safe' : 'game-space'), title: v.in_station ? T('Equipment can be changed.') : T('Equipment can only be changed in a safe zone.') },
@@ -2619,7 +2629,7 @@ async function renderHangar() {
         : T('Equipment can only be changed at a station (a little after combat).')) : null,
       h('div', { class: 'row between wrap', style: { gap: '10px' } },
         h('div', { class: 'row', style: { gap: '12px' } }, iconName(ship.design || ship.lootId, 64), h('div', null, h('h2', { style: { margin: 0 } }, itemName(ship.lootId)),
-          ship.active ? h('span', { class: 'lbl' }, T('Active ship')) : null), ship3dButton(ship.design || ship.lootId, itemName(ship.lootId))),
+          ship.active ? h('span', { class: 'lbl' }, T('Active ship')) : null), REMOTE ? null : ship3dButton(ship.design || ship.lootId, itemName(ship.lootId))),
         h('div', { class: 'seg' }, Object.keys(v.configs).map(c => h('button', { class: c === HG.config ? 'on info' : '', onclick: () => { HG.config = c; renderHangar(); } },
           T('Config {0}', c), ship.active && c === v.active_config ? ' •' : '')))),
       tools, appearance,
@@ -3028,6 +3038,17 @@ const RENDER = { play: renderPlay, friend: renderFriends, saves: () => renderSav
 
 // ------------------------------------------------------------------ startup
 async function boot() {
+  if (REMOTE) {                                           // the OpenOrbit client's in-game menus (buildNav): its language, no panel polling
+    try { I18N.list = (await api('/api/languages')).languages; } catch (e) { /* the built-in list */ }
+    await setLang(new URLSearchParams(location.search).get('lang') || guessLang());
+    document.body.classList.add('remote-menus');
+    applyStatic();
+    $('#brand-sub').textContent = T('In-game');
+    buildNav();
+    loadGameImages();
+    go(location.hash.slice(1) || 'shop', false);
+    return;
+  }
   let cfg = null;
   try { cfg = await api('/api/panel_settings'); } catch (e) { /* panel closed: poll reports */ }
   S.panelCfg = cfg;

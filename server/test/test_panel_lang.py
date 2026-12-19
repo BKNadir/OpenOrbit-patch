@@ -72,6 +72,12 @@ def remote_strings():
             elif kinds and isinstance(n, ast.Raise) and isinstance(n.exc, ast.Call) and getattr(n.exc.func, 'id', None) in kinds \
                     and n.exc.args and isinstance(n.exc.args[0], ast.Constant):
                 out.add(n.exc.args[0].value)
+    tree = ast.parse(open(os.path.join(srv, 'remote_gateway.py'), encoding='utf8').read())     # the client's game menus: {'error': (text, *args)}
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Dict):
+            for k, v in zip(n.keys, n.values):
+                if isinstance(k, ast.Constant) and k.value == 'error' and isinstance(v, ast.Tuple) and isinstance(v.elts[0], ast.Constant):
+                    out.add(v.elts[0].value)
     return out
 
 

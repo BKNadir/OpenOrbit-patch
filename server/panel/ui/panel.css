@@ -1068,3 +1068,6 @@ button.chip:hover { border-color: var(--accent); color: #fff; box-shadow: 0 0 10
 .s3d-switch { position: absolute; left: 10px; bottom: 10px; z-index: 1; opacity: .55; transition: opacity .2s; }
 .s3d-switch button { padding: 4px 9px; font-size: 11.5px; }
 .se-ship-scene:hover .s3d-switch, .s3d-switch:focus-within { opacity: 1; }
+
+/* fork 2026-12-20: the OpenOrbit client's in-game menus (panel.js REMOTE): no panel status, no support link */
+.remote-menus #side-status, .remote-menus #coffee { display: none; }

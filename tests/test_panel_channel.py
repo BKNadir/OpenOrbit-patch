@@ -108,6 +108,29 @@ class PanelChannel(unittest.TestCase):
         self.assertIn('ShopItemBuyCommand', [m[0] for m in self.session.sent if isinstance(m, tuple)])   # the client got the reply
         self.assertNotIn('send', vars(self.session))                         # capture removed
 
+    def test_record_is_an_extra_players_save(self):
+        """?record=<save> (fork 2026-12-20, the OpenOrbit client's game menus): that save's extra player, not the server's own."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        other = Profile(path=str(Path(folder.name) / 'profile.json'))
+        other.d['pilot']['credits'] = 4242
+        with (ROOT / 'server/data/defaults/responses.json').open(encoding='utf8') as stream:
+            extra = FakeSession(other, Shop(other, json.load(stream), lambda *args: None))
+        players = [types.SimpleNamespace(save='alt', session=extra)]
+        with mock.patch('multiplayer.local_players', lambda: players):
+            self.assertEqual(self.call('/shop?record=alt')[1]['credits'], 4242)
+            self.assertEqual(self.call('/shop')[1]['credits'], self.profile.d['pilot']['credits'])
+            self.assertEqual(self.call('/shop?record=nobody')[0], 409)
+            loot = 'ammunition_laser_lcb-10'
+            currency, unit = extra.shop.buy_price(loot)
+            other.d['pilot'][currency] = 10 ** 9
+            code, out = self.call('/shop/buy?record=alt', {'lootId': loot, 'category': 'ammunition', 'amount': 1000})
+            self.assertTrue(out['done'], out)
+            self.assertLess(other.d['pilot'][currency], 10 ** 9)
+            self.assertEqual(self.session.sent, [])                             # the server's own player is untouched
+            players[0].session = None                                           # still in the loading screen
+            self.assertEqual(self.call('/shop?record=alt')[0], 409)
+
     def test_buy_without_money(self):
         loot = next(it['lootId'] for it in self.session.shop.shop_list('laser')[1]['itemList'] if self.session.shop.buy_price(it['lootId']))
         currency, unit = self.session.shop.buy_price(loot)
