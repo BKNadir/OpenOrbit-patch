@@ -322,6 +322,49 @@ def _group_up(y, b, now):
 
 
 PARTY_MIN = (20 * 60, 100 * 60)          # how long a bot-only group hunts together before someone leaves
+ORDER_SEC = (600, 1500)                  # fork: a bot leader gives its group an instruction this often
+RECKLESS_SEC, RECKLESS, KICK = 1200, 3, 5      # fork: a member killed this many times within RECKLESS_SEC is told to stay close, then kicked
+
+
+def lead_group(y, b, g, humans, now):
+    """Fork (user request 2026-12-19): a bot leading a group gives it instructions in group chat now and then (hunt on its map with it);
+    each bot member follows them or not by its character (loyalty, helpfulness, patience): it comes along (the group goal), lets it
+    pass, or leaves the group saying so. A member that keeps dying is told to stay close, then kicked (a patient leader keeps it).
+    With a player in the group the player gives the orders to the bots (group_orders.py): the leader only watches the reckless ones."""
+    import group as GR
+    from . import brain as B
+    from . import speech as SPC
+    import map_links as H
+    members = [y.name_index.get(str(getattr(person_of(u), 'name', '')).lower()) for u in g.members if u != b.uid]
+    members = [o for o in members if o is not None and o.online]
+    if not humans and now >= b.__dict__.get('order_at', 0):
+        b.order_at = now + b.r.uniform(*ORDER_SEC)
+        if members:
+            y.speak(b, 'group', SPC.template(b, 'group_lead_order', map=H.name(b.game_map)) or 'with me on %s' % H.name(b.game_map), now=now)
+            for o in members:
+                obey = 0.35 + 0.35 * o.o('loyalty') + 0.25 * o.o('helpfulness') - 0.2 * (1 - o.o('patience')) + 0.3 * max(0.0, o.memory.relation(b.name, now))
+                if o.r.random() < obey:
+                    B.force(o, 'group', pay=0.9, duration=1800, now=now)
+                elif o.r.random() < 0.4:
+                    y.speak(o, 'group', SPC.template(o, 'group_lead_refuse') or 'not for me, bye', now=now + o.r.uniform(3, 12))
+                    GR.handle(person(o), 'LeaveGroupRequest', {})
+                    o.event('left_group', now)
+    warned = b.__dict__.setdefault('reckless_warned', {})
+    for o in members:
+        n = GR.recent_deaths(o.uid, RECKLESS_SEC, now)
+        if n >= KICK and o.uid in warned and b.r.random() > 0.6 * b.o('patience'):
+            y.speak(b, 'group', SPC.template(b, 'group_kick_reckless', name=o.name) or '%s, out: you keep dying' % o.name, now=now)
+            GR.handle(person(b), 'KickMemberRequest', {'memberId': o.uid})
+            o.event('kicked_from_group', now, by=b.name)
+            warned.pop(o.uid, None)
+        elif n >= RECKLESS and o.uid not in warned:
+            warned[o.uid] = now
+            y.speak(b, 'group', SPC.template(b, 'group_stay_close', name=o.name) or '%s, stay close to me' % o.name, now=now)
+
+
+def person_of(uid):
+    import community as TP
+    return TP.find(uid=uid)
 
 
 def party(y, b, now):
@@ -343,6 +386,8 @@ def party(y, b, now):
             b.event('left_group', now)
             BD.fly(b, BD.best_power(b))                        # alone again: the ship worth most on its own
             return
+        if g.leader == b.uid:
+            lead_group(y, b, g, humans, now)              # fork: the bot leader's instructions, a reckless member helped or kicked
         if BD.coordinator(y, g) is b and now >= b.__dict__.get('roles_at', 0):
             # fork: the group's builds (builds.py): roles given out, each bot on the ship of its role; a bot-only group invites a pilot
             # that brings a missing role (two Citadels, a Hammerclaw, a Solace ... then damage)
@@ -544,6 +589,12 @@ def clan_actions(y, b, now):
 def same_clan(a, b):
     """Two bots in the same clan, whatever their company (clans can mix companies)."""
     return bool(a.k.get('clan')) and a.k.get('clan') == b.k.get('clan')
+
+
+def clan_relation_with(a, clan_id):
+    """Fork: the relation between a bot's clan and a clan id (1 alliance, 2 non-aggression, 3 war, 0 none)."""
+    import clan as KL
+    return KL.clan_relation(int(a.k.get('clan') or 0), int(clan_id or 0)) if a.k.get('clan') and clan_id else 0
 
 
 def clan_relation(a, b):

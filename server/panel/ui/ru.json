@@ -3823,5 +3823,22 @@
 "Unknown asteroid: %s": "Неизвестный астероид: %s",
 "{0} of deflector time": "{0} времени дефлектора",
 "{0}/10 modules": "{0}/10 модулей",
-"At a battle station": "У боевой станции"
+"At a battle station": "У боевой станции",
+"Accept group invitations from allies and pilots on my map": "Принимать приглашения в группу от союзников и пилотов на моей карте",
+"Allies": "Союзники",
+"An ally is a member of your clan, of an allied clan or of your group.": "Союзник — участник вашего клана, союзного клана или вашей группы.",
+"Answer calls for help: \"on my way\" in the chat, then fly to that map and help": "Отвечать на зов о помощи: «иду» в чате, затем лететь на ту карту и помогать",
+"From (portal jumps)": "От (прыжков через портал)",
+"Help an ally in trouble on the map": "Помогать союзнику в беде на карте",
+"Invite the ally helped into my group": "Приглашать спасённого союзника в мою группу",
+"Invited {0} into the group.": "{0} приглашён в группу.",
+"Joined the group of {0}.": "Вступил в группу {0}.",
+"Leading a group: give instructions in group chat": "Во главе группы: давать указания в чате группы",
+"Leading a group: help a member who keeps dying, then kick them": "Во главе группы: помочь участнику, который постоянно гибнет, затем исключить его",
+"Long trips by the jump CPU (from a safe zone)": "Дальние перелёты через CPU прыжка (из безопасной зоны)",
+"No route to {0}: the call for help is dropped.": "Нет пути на {0}: зов о помощи отменён.",
+"{0} calls for help on {1}: on my way.": "{0} зовёт на помощь на {1}: иду.",
+"{0} is safe.": "{0} в безопасности.",
+"{0} keeps dying: told to stay close.": "{0} постоянно гибнет: велено держаться рядом.",
+"{0} kicked from the group: killed {1} times.": "{0} исключён из группы: уничтожен {1} раз."
 }

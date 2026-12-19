@@ -45,7 +45,8 @@ class Group(unittest.TestCase):
             out = GR.handle(human, 'FollowRequest', {'memberId': bot.uid})
         self.assertEqual(out, [('HeroMoveCommand', {'x': 4200, 'y': 3100})])
 
-    def test_human_becomes_leader_when_joining_a_bot_group(self):
+    def test_bot_keeps_leading_and_everyone_may_invite(self):
+        # fork 2026-12-19 (user request): the bot stays the leader; the group's invite mode opens to everyone so the player can invite
         bot = person(1800000005, 'bot', session=object())
         human = person(7, 'player', session=object())
         GR.INVITES[(bot.uid, human.uid)] = time.time() + 60
@@ -54,11 +55,10 @@ class Group(unittest.TestCase):
                 patch.object(TP, 'BOTS', lambda: {bot.uid: bot}), patch.object(GR, 'state', lambda k, now: GR_STATE), \
                 patch.object(GR, 'member_cmd', lambda k, d: {'_': 'm', 'id': k.uid}):
             out = GR.handle(human, 'InvitationAcceptRequest', {'inviterId': bot.uid})
-            self.assertEqual(GR.group_of(7).leader, 7)
+            self.assertEqual(GR.group_of(7).leader, bot.uid)
             init = next(f for n, f in out if n == 'GroupInitializationCommand')
-            self.assertEqual(init['leaderId'], 7)
-            out = GR.handle(human, 'InvitationModeRequest', {'mode': {'_': 'InvitationModeModule', 'mode': GR.MODE_EVERYONE}})
-        self.assertEqual(out, [('InvitationModeModule', {'mode': GR.MODE_EVERYONE})])
+            self.assertEqual(init['leaderId'], bot.uid)
+            self.assertEqual(GR.group_of(7).mod, GR.MODE_EVERYONE)
 
 
 GR_STATE = {}

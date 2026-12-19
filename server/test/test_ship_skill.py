@@ -339,9 +339,10 @@ def main():
         assert pr.d['shown_speed'] == int(d0 * 1.3) and timers(i, 'ability_tartarus_speed-boost') == [(1, 0, False)]
         use('ability_tartarus_speed-boost')                                   # does not close before 10 s are up
         assert SA.is_active(pr, 'ability_tartarus_speed-boost')
-        expire('ability_tartarus_speed-boost', ready=True)
-        i = len(sock.msgs)
-        use('ability_tartarus_speed-boost')
+        with w.lock:                       # the world loop must not end the boost on its own between the two (a race under load)
+            expire('ability_tartarus_speed-boost', ready=True)
+            i = len(sock.msgs)
+            use('ability_tartarus_speed-boost')
         assert not SA.is_active(pr, 'ability_tartarus_speed-boost') and pr.d['shown_speed'] == d0
         assert timers(i, 'ability_tartarus_speed-boost') == [(2, 10000, False)]
         use('ability_tartarus_rapid-fire')

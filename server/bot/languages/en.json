@@ -546,6 +546,12 @@
    "hold on",
    "how many?"
   ],
+  "call_help": ["help {map}! under attack", "need help on {map}", "{map} help pls, they're on me"],
+  "ask_strong_help": ["hey {name}, can you help me? I sent you a group invite", "{name} you look strong, group up and help me?"],
+  "group_lead_order": ["everyone with me on {map}, we farm here", "group: on me, {map}", "stay together, we hunt on {map}"],
+  "group_lead_refuse": ["not for me, I'm off", "nah, doing my own thing. bye", "sorry, other plans"],
+  "group_kick_reckless": ["{name}, you keep dying, out of the group", "{name} kicked: follow the orders next time"],
+  "group_stay_close": ["{name}, stay close to me", "{name} stop rushing, stay behind me"],
   "clan_ranks": ["Officer|Veteran|Member|Recruit", "Commander|Elite|Pilot|Rookie", "Captain|Lieutenant|Soldier|Cadet", "Co-Leader|Senior|Member|Trial"],
   "clan_rank_coleader": ["Co-Leader", "Deputy", "Second-in-Command"],
   "clan_description_focus_pvp": ["{clan} [{tag}] - PvP clan, we hunt enemies on their own maps", "[{tag}] {clan}: war, honor, pvp. no cowards", "{clan} active pvp clan, 4-x is ours"],

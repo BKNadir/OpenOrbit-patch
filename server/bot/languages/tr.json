@@ -515,6 +515,12 @@
    "dayan geliyorum",
    "kaç kişiler"
   ],
+  "call_help": ["yardım {map}! saldırıya uğruyorum", "{map} yardım lazım", "{map} yardım pls, üstümdeler"],
+  "ask_strong_help": ["selam {name}, yardım eder misin? gruba davet ettim", "{name} güçlü görünüyorsun, yardım eder misin?"],
+  "group_lead_order": ["herkes benimle {map}, burada farm", "grup: bende toplanın, {map}", "beraber kalalım, {map} avlanıyoruz"],
+  "group_lead_refuse": ["bana göre değil, ayrılıyorum", "yok, kendi işime bakıyorum. bay", "kusura bakma, başka planım var"],
+  "group_kick_reckless": ["{name}, sürekli ölüyorsun, gruptan çık", "{name} çıkarıldı: bir dahakine talimatlara uy"],
+  "group_stay_close": ["{name}, yanımda kal", "{name} öne atılma, arkamda kal"],
   "clan_ranks": ["Subay|Kıdemli|Üye|Acemi", "Komutan|Elit|Pilot|Çaylak", "Yüzbaşı|Teğmen|Er|Acemi Er", "Başkan Yardımcısı|Kıdemli Üye|Üye|Deneme"],
   "clan_rank_coleader": ["Lider yardımcısı", "Sağ kol", "İkinci lider"],
   "clan_description_focus_pvp": ["{clan} [{tag}] - PvP klanı. düşmanı haritasında avlarız", "[{tag}] {clan}: savaş, onur, PvP. korkak yok", "{clan} aktif PvP klanı, 4-x bizim"],

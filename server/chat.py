@@ -250,6 +250,7 @@ class Chat:
         self.running = False
         self.trace = None                    # live test trace: iz(direction, type, payload) (game.py --control hooks it up)
         self.bot_hook = None             # (path, message, sender) -> None: bots read room messages (bot/society.register)
+        self.watchers = []               # fork: (path, message, sender) -> None for every room line, the bots' too (pilot/tasks/allies.py)
         self.bot_whisper_hook = None           # (recipient's name, message, sender) -> was the recipient a bot
         self.block_hook = None           # (sender, room path, language) -> notice or None: a muted player (bot/moderation.py)
         self.rooms = {}                  # private room name ('private_<name>') -> {'creator': id, 'members': set, 'invited': set}
@@ -535,6 +536,19 @@ class Chat:
                     'endpointObject': {'path': '/endpoint/%s/' % ep, 'endpoint': ep, 'data': user}})
         return bool(hits)
 
+    def say_as(self, uid, path, msg):
+        """Fork: a line in a room in a player's name (the Auto Mode answers a call for help, gives its group instructions): to those
+        listening as if the player wrote it, the bots read it too. -> whether the player has a chat connection."""
+        with self.lock:
+            c = next((x for x in self.conns.values() if x.user and str(x.user.get('id')) == str(uid)), None)
+        if c is None or not msg:
+            return False
+        self.log('chat: %s (auto mode): %s' % (path, msg))
+        self.broadcast(path, str(msg)[:500], c.ep, c.user)
+        if self.bot_hook is not None:
+            self.bot_hook(path, str(msg)[:500], dict(c.user))
+        return True
+
     def broadcast(self, path, msg, ep, user):
         out = {'t': T_MESSAGE, 'path': path, 'data': {'msg': msg, 'sentAt': str(int(time.time() * 1000))},
                'endpointObject': {'path': '/endpoint/%s/' % ep, 'endpoint': ep, 'data': user}}
@@ -542,6 +556,11 @@ class Chat:
             conns = [x for x in self.conns.values() if x.user and path in x.handlers]
         for x in conns:
             x.send(out)
+        for f in list(getattr(self, 'watchers', ())):    # fork: the Auto Modes read the rooms (calls for help: pilot/tasks/allies.py)
+            try:
+                f(path, msg, user)
+            except Exception:
+                pass
         return len(conns)
 
     # -------------------------------------------------------- from the game server

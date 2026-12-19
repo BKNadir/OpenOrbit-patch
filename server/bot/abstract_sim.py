@@ -206,6 +206,11 @@ def death(bot, y, reason='npc', killer=None, now=None):
         bot.memory.event(killer, 'killed_me', now)
     repair = pick_repair(bot, y, killer)
     bot.event('death', now, reason=reason, killer=killer, map=H.name(bot.game_map), repair=repair)
+    try:
+        import group as GR
+        GR.note_death(bot.uid, now)                   # fork: its group leader sees a reckless member (society.party, pilot/tasks/allies.py)
+    except Exception:
+        pass
     bot.en_route = None
     bot.__dict__.pop('carry', None)                 # the next ship is repaired (ship.resume)
     bot.dead_until = now + bot.r.uniform(*DEATH_WAIT)

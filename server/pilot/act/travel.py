@@ -140,6 +140,9 @@ class Travel:
         if not r or len(r) < 2:
             return 'no_route'
         self.route_goal = (r, now)                             # the maps on the way, for the panel
+        j = self.cpu_jump(dest, r, now)
+        if j:
+            return j
         g = self.portal_to(r[1])
         if g is None:
             return 'no_route'
@@ -152,6 +155,56 @@ class Travel:
                 return 'blocked'                               # the key is being built (seconds)
         st = self.enter_portal(g, now)
         return 'no_route' if st == 'refused' else st
+
+    jump_cfg = staticmethod(lambda: {'cpu_jump': False, 'cpu_jump_hops': 3})     # Pilot.attach binds its pilot.json 'travel'
+
+    def cpu_jump(self, dest, route, now):
+        """Fork (user request 2026-12-19): a trip of cpu_jump_hops portal jumps or more by the jump CPU: the AJP-01 to any map it may jump
+        to (vouchers or uridium, its cooldown over), else the JP-01/02 when the destination is the company's base map. The ship first
+        goes to a safe zone of this map (the company's station or a portal's), waits there still and out of combat, then the jump starts
+        (AJP-01: 10 s countdown, moving cancels it: combat_items.Items.jump_tick) -> the travel state, or None (the portals)."""
+        c = self.jump_cfg()
+        w = self.w
+        items = getattr(w, 'items', None)
+        if not c.get('cpu_jump') or items is None or len(route) - 1 < c.get('cpu_jump_hops', 3):
+            return None
+        if items.jump:
+            return 'jumping'                                   # the countdown: the ship stays where it is
+        import combat_items as CIT
+        import extras as EX
+        p, here = w.p, int(self.map_id())
+        plan = None
+        ajp = 'equipment_extra_cpu_ajp-01'
+        if (CIT.has_ajp(p) and now >= p.d.get('ajp_ready', 0) and CIT.jump_allowed(ajp, here) and CIT.jump_allowed(ajp, dest)
+                and not CIT.ajp_locked(p, dest)):
+            price = CIT.ajp_price(p, dest, here)
+            if not price or p.d['pilot'].get('uridium', 0) >= price:
+                plan = (int(dest), 'ajp')
+        if plan is None:
+            loot, home = CIT.jump_loot(p), int(CIT.home_map(p))
+            if loot and int(dest) == home and here != home and CIT.jump_allowed(loot, here) and EX.uses(p, loot) > 0:
+                plan = (home, loot)
+        if plan is None:
+            return None
+        x, y = w.hero_pos(now)
+        if not w.in_pvp_peace(x, y):
+            spots = [(g['x'], g['y']) for g in w.peace_gates()]
+            s = w.home_station()
+            if s:
+                spots.append((s['posX'], s['posY']))
+            if spots:
+                sx, sy = min(spots, key=lambda q: (q[0] - x) ** 2 + (q[1] - y) ** 2)
+                self.move_to(sx, sy, now)
+                return 'moving'                                # to a safe zone first
+        if self.flying(now):
+            self.move_to(x, y, now)                            # stops where it is (inside the zone)
+            return 'moving'
+        if now - w.last_combat < CIT.S['jump_cpu']['combat_sec'] or now - items.born < CIT.S['jump_cpu'].get('cooldown_sec', 10):
+            return 'blocked'
+        if items.start_jump(plan[0], plan[1], now):
+            self.route_goal = ([here, plan[0]], now)
+            return 'jumping'
+        return None
 
     def heading(self, now, fresh=2.0):
         """Where the ship is going between maps, for the panel: {'portal': gateId, 'route': [map names]} (orders of the last seconds)."""

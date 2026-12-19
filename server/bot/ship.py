@@ -1243,8 +1243,10 @@ def think(w, n, now):
     from . import active_items as AC
     if AC.combat(w, n, now, d, ratio, attackers):         # Insta-Shield, Backup Shields, Battle Repair, Smart Bomb, Energy Leech
         ratio = (n.hp + n.shield) / max(1, d['hp'] + d['shield'])
-    # 1) danger: HP is low and it is being hit -> flee (to a shelter; it keeps fleeing there until it has recovered: sheltering)
     in_gate = is_gate_world(w)
+    if not in_gate:
+        ask_for_help(w, n, now, ratio, attackers)          # fork: a call for help to its clan or group, a strong pilot asked
+    # 1) danger: HP is low and it is being hit -> flee (to a shelter; it keeps fleeing there until it has recovered: sheltering)
     if attackers and ratio < 0.18 + 0.32 * (1 - b.o('risk')) + PL.flee_shift(b) and not in_gate and flee(w, n, now):
         return                                           # (survival skill: unaware pilots flee late; cowards early, kamikazes hardly)
     # 2) portal yolunda
@@ -1283,6 +1285,39 @@ def think(w, n, now):
     if h == 'resting':
         return rest(w, n, now)
     return go_hunt(w, n, now)
+
+
+CALL_HP, CALL_SEC = 0.45, 600              # fork: a bot under fire below this HP share calls for help, at most once per CALL_SEC
+STRONG_LEVELS, STRONG_SEC, STRONG_P = 3, 3600, 0.08    # a pilot this many levels above it, asked at most once an hour, this chance a look
+
+
+def ask_for_help(w, n, now, ratio, attackers):
+    """Fork (user request 2026-12-19): a bot on the player's map under fire with low HP calls its clan or group for help; one fighting
+    something hard (a boss, or under fire at low HP) now and then asks the player when much stronger and on its side (same company or
+    a friendly clan) to join its group. Queued for the bots' thread (chat_engine.ask_tick)."""
+    b, y = n.bot, MGR.ACTIVE
+    if y is None or not hasattr(y, 'asks') or not y.permission('assist'):
+        return
+    if attackers and ratio < CALL_HP and now - b.__dict__.get('help_call_t', 0) > CALL_SEC and (b.k.get('clan') or _in_group(b)):
+        b.help_call_t = now
+        y.asks.append(('help', b, {'map': H.name(w.map_id)}))
+        return
+    hard = (n.target in w.npcs and is_boss(w.npcs[n.target])) or (attackers and ratio < 0.6)
+    if not hard or now - b.__dict__.get('strong_t', 0) < STRONG_SEC or random.random() > STRONG_P or w.hero_dead:
+        return
+    pl = w.p.d['pilot']
+    friendly = int(pl.get('factionId') or 0) == b.company or T.clan_relation_with(b, int(pl.get('clanId') or 0)) == 1 \
+        or (b.k.get('clan') and b.k.get('clan') == int(pl.get('clanId') or 0))
+    hx, hy = w.hero_pos(now)
+    nx, ny = n.mover.pos(now)
+    if friendly and int(pl.get('level') or 1) >= b.level + STRONG_LEVELS and math.hypot(hx - nx, hy - ny) < 1500:
+        b.strong_t = now
+        y.asks.append(('strong', b, {'uid': w.p.user_id, 'name': pl.get('userName', '')}))
+
+
+def _in_group(b):
+    import group as GR
+    return GR.group_of(b.uid) is not None
 
 
 def _name(w, uid):

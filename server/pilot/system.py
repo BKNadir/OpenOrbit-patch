@@ -31,7 +31,7 @@ from . import brain as B
 from . import config as C
 from .stats import Stats, text
 from .tasks import economy as ECON, modes as MODES, players as PLAYERS, quests as QUESTS, recover as RECOVER, stop as STOP, support as SUPPORT
-from .tasks import gates as GATES, helper as HELPER, lure as LURE, travel as TRAVEL
+from .tasks import gates as GATES, helper as HELPER, lure as LURE, travel as TRAVEL, allies as ALLIES
 
 STEP = 0.25
 CATALOG_SEC = 10              # the panel's lists (maps, owned items) are refreshed this often
@@ -95,6 +95,7 @@ class Pilot:
         self.ended = {}                 # mode -> when it last ended in this run (tasks/modes.next_mode / climb: tried again after RETRY_SEC)
         self.climb_at = now             # the last look at the modes above the running one (tasks/modes.climb)
         self.ward_id = None             # Helper mode: the member helped (tasks/helper.ward)
+        self.call = None                # fork: a call for help being answered (tasks/allies.py)
         self.quests_finished = set()    # the quests completed in this run (the 'quest' event)
         self.ignored, self.box_ignored = {}, {}         # alien id / box hash -> until when it is left alone
         self.track = None               # (target id, lowest HP + shield seen, since when): track_target
@@ -126,6 +127,7 @@ class Pilot:
         self.world = world
         self.act = A.Actions(world, self.cfg['move_mode'], self.session)
         self.act.gate_ok = lambda key: GATES.can_build(self, key)          # Quests mode: a gate it may build and play
+        self.act.jump_cfg = lambda: self.cfg['travel']                      # fork: long trips by the jump CPU (act/travel.cpu_jump)
         self.target = None
         self.track = self.box_track = None
         self.ignored.clear()                        # alien ids / box hashes restart with every World
@@ -342,6 +344,8 @@ class Pilot:
                 self.note('Repaired: back to work.')
             else:
                 return self.safety(s, hunt, now, over)
+        if ALLIES.run(self, s, hunt, now):          # fork: allies' calls for help, an ally in trouble, the group (tasks/allies.py)
+            return
         if self.waiting:                            # fork: no mode of the list can be played for now: fight back only
             kind, it = B.decide(s, hunt, self.target, hunt=False, boxes=False, defend=hunt['defend'], hold=True)
             if kind == 'fight':

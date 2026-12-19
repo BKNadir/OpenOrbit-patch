@@ -75,6 +75,7 @@ class ChatEngine:
         self.llm = None                # Advanced mode: llm.Brain
         self.outgoing = []                # [(time, bot, channel, text, recipient, priority, first time)]: lines waiting to be written
         self.incoming = []                # arrivals from the chat (the chat thread adds, tick processes)
+        self.asks = []                    # fork: (kind, bot, data) from the world thread: a bot calls for help, asks a strong pilot (ask_tick)
         self.history = []               # recent chat lines [(time, name, channel, text, room path)]: LLM context (room path: which company's,
         #                                clan's, group's channel; None for a whisper)
         self.last_word = 0.0
@@ -104,8 +105,41 @@ class ChatEngine:
     def pending_texts(self):
         return [x[3] for x in self.outgoing]
 
+    def ask_tick(self, now):
+        """Fork (user request 2026-12-19): what the bots on the player's map asked for (ship.py queues it, this thread carries it out):
+          help    a bot in trouble calls for help in its clan (else group, else company) chat: "help <map>"; its clan or group mates
+                  come (help_call: the rooms' readers, the player's Auto Mode among them, hear it too) and the caller invites the ones
+                  coming into its group (they decide like for any invitation)
+          strong  a bot fighting something hard asks a much stronger pilot of its side nearby: an invitation to its group and a whisper"""
+        import group as GR
+        from . import society as SO
+        asks, self.asks = self.asks, []
+        for kind, b, d in asks:
+            if not b.online:
+                continue
+            if kind == 'help':
+                channel = 'clan' if b.k.get('clan') else 'group' if GR.group_of(b.uid) is not None else 'company'
+                self.speak(b, channel, SPC.template(b, 'call_help', map=d['map']) or 'help %s' % d['map'], now=now, priority=True)
+                mates = [o for o in self.bots if o is not b and o.online and (SO.same_clan(b, o) or GR.group_of(o.uid) is not None
+                                                                              and GR.group_of(o.uid) is GR.group_of(b.uid))]
+                coming = self.help_call(b.name, user(b), d['map'], mates, channel, now, max_count=3, silent=True)
+                g = GR.group_of(b.uid)
+                if g is None or g.leader == b.uid:
+                    for o in coming:
+                        if GR.group_of(o.uid) is None:
+                            GR.handle(SO.person(b), 'GroupInvitationRequest', {'candidateId': o.uid})
+                b.event('called_help', now, map=d['map'], coming=[o.name for o in coming])
+            elif kind == 'strong':
+                if GR.group_of(b.uid) is None and GR.group_of(d['uid']) is None:
+                    GR.handle(SO.person(b), 'GroupInvitationRequest', {'candidateId': d['uid']})
+                    self.speak(b, 'whisper', SPC.template(b, 'ask_strong_help', name=d['name']) or 'can you help me?', recipient=d['name'],
+                               now=now, priority=True)
+                    b.event('asked_strong', now, name=d['name'])
+
     def chat_tick(self, now):
         """Due lines are sent; incoming messages and events turn into chat; occasional spontaneous chat."""
+        if self.asks:
+            self.ask_tick(now)
         if self.incoming:
             incoming, self.incoming = self.incoming, []
             for g in incoming:

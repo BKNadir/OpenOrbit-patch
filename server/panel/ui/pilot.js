@@ -95,7 +95,9 @@ const PIL_STOP = {
 };
 // the journal's lines: the server sends the English template and its values (server/pilot, Pilot.note); each one is listed here so the
 // panel's languages carry it (test_pilot checks that every server template is here)
-const PIL_NOTES = [N('Started in {0} mode.'), N('Stopped.'), N('Stopped: {0}'), N('Stopping: {0} Flying to the base first.'), N('{0} mode chosen.'),
+const PIL_NOTES = [N('Invited {0} into the group.'), N('{0} calls for help on {1}: on my way.'), N('No route to {0}: the call for help is dropped.'),
+  N('{0} is safe.'), N('Joined the group of {0}.'), N('{0} kicked from the group: killed {1} times.'), N('{0} keeps dying: told to stay close.'),
+  N('Started in {0} mode.'), N('Stopped.'), N('Stopped: {0}'), N('Stopping: {0} Flying to the base first.'), N('{0} mode chosen.'),
   N('{0} mode: {1} Switching to {2}.'), N('Repaired: back to work.'), N('Low HP ({0} %): going to a safe zone.'),
   N('No safe zone on this map: flying away from the aliens.'), N('Wave cleared: going to the next wave portal.'),
   N('{0} took no damage for {1} s: left alone for a while.'), N('Could not take a box: skipped.'), N('Cargo full but no station within reach.'),
@@ -1153,7 +1155,9 @@ function pilAreasFill(box) {
 PILC.push({ id: 'travel', tab: 'mode:hunt', order: 10, build: () => pilCard('globe', T('Maps'),
   T('The maps to hunt on, in order. The bot flies there through the portals; when a map has had nothing to hunt for a while it moves on to the next one.'),
   pilMapList('travel.maps', T('Empty: the bot stays on the map where it started.')),
-  pilFields(field(T('Next map after (s) without aliens'), pilNum('travel.leave_empty_sec', 0, 3600, 10)))) });
+  pilFields(field(T('Next map after (s) without aliens'), pilNum('travel.leave_empty_sec', 0, 3600, 10))),
+  pilCheck('travel.cpu_jump', T('Long trips by the jump CPU (from a safe zone)')),
+  pilFields(field(T('From (portal jumps)'), pilNum('travel.cpu_jump_hops', 2, 20)))) });
 
 PILC.push({ id: 'aliens', tab: ['mode:hunt', 'mode:quest'], order: 20, build: () => pilCard('alien', T('Aliens to hunt'),
   PIL.data.config.mode === 'quest' ? T('In Quests mode the quest picks the aliens; the stars still say which ones go first.') : null,
@@ -1509,6 +1513,15 @@ PILC.push({ id: 'players', tab: 'safety', order: 30, build: () => pilCard('users
     field(T('Stay hidden (s)'), pilNum('players.wait_sec', 0, 3600, 10)),
     field(T('Avoid the map (min)'), pilNum('players.avoid_min', 1, 1440))),
   pilCheck('players.attack_only', T('Only when one fires at me'))) });
+
+PILC.push({ id: 'allies', tab: 'safety', order: 40, build: () => pilCard('heart', T('Allies'),
+  T('An ally is a member of your clan, of an allied clan or of your group.'),
+  pilCheck('allies.answer_calls', T('Answer calls for help: "on my way" in the chat, then fly to that map and help')),
+  pilCheck('allies.help_nearby', T('Help an ally in trouble on the map')),
+  pilCheck('allies.invite', T('Invite the ally helped into my group')),
+  pilCheck('allies.accept_invites', T('Accept group invitations from allies and pilots on my map')),
+  pilCheck('allies.lead', T('Leading a group: give instructions in group chat')),
+  pilCheck('allies.kick_reckless', T('Leading a group: help a member who keeps dying, then kick them'))) });
 
 // ------------------------------------------------------------ Settings
 async function pilProfile(action, name) {

@@ -3823,5 +3823,22 @@
 "Unknown asteroid: %s": "Bilinmeyen asteroit: %s",
 "{0} of deflector time": "{0} saptırıcı süresi",
 "{0}/10 modules": "{0}/10 modül",
-"At a battle station": "Savaş istasyonunda"
+"At a battle station": "Savaş istasyonunda",
+"Accept group invitations from allies and pilots on my map": "Müttefiklerden ve haritamdaki pilotlardan gelen grup davetlerini kabul et",
+"Allies": "Müttefikler",
+"An ally is a member of your clan, of an allied clan or of your group.": "Müttefik; klanınızın, müttefik bir klanın veya grubunuzun üyesidir.",
+"Answer calls for help: \"on my way\" in the chat, then fly to that map and help": "Yardım çağrılarına cevap ver: sohbette «geliyorum», sonra o haritaya uç ve yardım et",
+"From (portal jumps)": "Şu kadar portal atlayışından itibaren",
+"Help an ally in trouble on the map": "Haritada zor durumdaki bir müttefike yardım et",
+"Invite the ally helped into my group": "Yardım edilen müttefiki grubuma davet et",
+"Invited {0} into the group.": "{0} gruba davet edildi.",
+"Joined the group of {0}.": "{0} grubuna katıldı.",
+"Leading a group: give instructions in group chat": "Grup lideriyken: grup sohbetinde talimat ver",
+"Leading a group: help a member who keeps dying, then kick them": "Grup lideriyken: sürekli ölen üyeye yardım et, sonra onu çıkar",
+"Long trips by the jump CPU (from a safe zone)": "Uzun yolculuklar atlama CPU'su ile (güvenli bölgeden)",
+"No route to {0}: the call for help is dropped.": "{0} için rota yok: yardım çağrısı bırakıldı.",
+"{0} calls for help on {1}: on my way.": "{0}, {1} haritasında yardım istiyor: geliyorum.",
+"{0} is safe.": "{0} güvende.",
+"{0} keeps dying: told to stay close.": "{0} sürekli ölüyor: yakında kalması söylendi.",
+"{0} kicked from the group: killed {1} times.": "{0} gruptan çıkarıldı: {1} kez yok edildi."
 }

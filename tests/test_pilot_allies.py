@@ -1,0 +1,142 @@
+"""Auto Mode, the Safety tab's Allies card and long trips by the jump CPU (fork, user request 2026-12-19): pilot/tasks/allies.py,
+pilot/act/travel.Travel.cpu_jump; the bots' calls for help and group leading: bot/chat_engine.ask_tick, bot/society.lead_group."""
+import collections, os, sys, tempfile, unittest
+from types import SimpleNamespace as NS
+from unittest.mock import patch
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, 'server'))
+if not os.environ.get('OO_SAVE_DIR'):
+    _T = tempfile.mkdtemp(prefix='oo_allies_')
+    os.environ['OO_SAVE_DIR'], os.environ['OO_LOG_DIR'] = os.path.join(_T, 'save'), os.path.join(_T, 'logs')
+import group as GR                         # noqa: E402
+import community as TP                     # noqa: E402
+from pilot import config as C              # noqa: E402
+from pilot.tasks import allies as AL       # noqa: E402
+from pilot.act import travel as TR         # noqa: E402
+
+ME = 100
+
+
+def pilot(**allies):
+    cfg = C.clean({})
+    cfg['allies'].update(allies)
+    notes = []
+    p = NS(cfg=cfg, p=NS(user_id=ME, d={'pilot': {'userName': 'Me', 'clanId': 7, 'factionId': 1}}), calls=collections.deque(),
+           call=None, notes=notes, note=lambda key, *a: notes.append(key.format(*a)), view={})
+    p.act = NS(is_friend_person=lambda k: k is not None and k.profile.d['pilot'].get('clanId') == 7, map_name=lambda m: 'M%d' % m,
+               map_id=lambda: 3)
+    return p
+
+
+def person(uid, name, clan=7, m=3):
+    return NS(uid=uid, name=name, profile=NS(d={'pilot': {'clanId': clan}, 'position': {'mapId': m}}))
+
+
+class Calls(unittest.TestCase):
+    def test_an_ally_call_is_answered(self):
+        p = pilot(answer_calls=True)
+        said = []
+        people = {5: person(5, 'Ally'), 6: person(6, 'Stranger', clan=9)}
+        p.calls.extend([(1000.0, '/room/clan/7/', 'help 1-4 pls', {'id': '6', 'userId': 'Stranger'}),
+                        (1000.0, '/room/clan/7/', 'aide 1-4 svp', {'id': '5', 'userId': 'Ally'})])
+        with patch.object(TP, 'find', lambda uid=None, name=None: people.get(uid)), \
+                patch.object(AL, 'say_room', lambda pl, path, msg: said.append((path, msg))), patch.object(AL, 'lang', lambda pl: 'fr'):
+            AL.read_calls(p, 1001.0)
+        self.assertEqual((p.call['name'], p.call['map']), ('Ally', 4))           # the stranger's call is not followed
+        self.assertEqual(said, [('/room/clan/7/', "j'arrive")])
+
+    def test_invitations_from_allies_and_neighbours(self):
+        p = pilot(accept_invites=True)
+        done = []
+        people = {5: person(5, 'Far', clan=9, m=8), 6: person(6, 'Neighbour', clan=9, m=3)}
+        with patch.object(GR, 'INVITES', {(5, ME): 0, (6, ME): 0}), patch.object(GR, 'group_of', lambda uid: None), \
+                patch.object(TP, 'find', lambda uid=None, name=None: people.get(uid)), patch.object(AL, 'me', lambda pl: 'me'), \
+                patch.object(GR, 'handle', lambda k, name, f: done.append((name, f['inviterId']))):
+            AL.accept(p, 0)
+        self.assertEqual(done, [('InvitationAcceptRequest', 6)])                # the one on the same map
+
+    def test_reckless_member_told_then_kicked(self):
+        p = pilot(kick_reckless=True)
+        g = NS(id=1, leader=ME, members=[ME, 5])
+        done, said, deaths = [], [], {5: 3}
+        with patch.object(GR, 'group_of', lambda uid: g), patch.object(GR, 'recent_deaths', lambda uid, sec, now=None: deaths[uid]), \
+                patch.object(TP, 'find', lambda uid=None, name=None: person(5, 'Rookie')), patch.object(AL, 'me', lambda pl: 'me'), \
+                patch.object(AL, 'say_room', lambda pl, path, msg: said.append(msg)), patch.object(AL, 'lang', lambda pl: 'en'), \
+                patch.object(GR, 'handle', lambda k, name, f: done.append(name)):
+            AL.lead(p, 10.0)
+            self.assertEqual(done, [])
+            self.assertIn('stay close', said[-1])
+            deaths[5] = 5
+            AL.lead(p, 20.0)
+        self.assertEqual(done, ['KickMemberRequest'])
+
+
+class ChatWatch(unittest.TestCase):
+    def test_every_room_line_reaches_the_watchers(self):
+        import chat as CH
+        c = CH.Chat(log=lambda *a: None)
+        heard = []
+        c.watchers.append(lambda path, msg, user: heard.append((path, msg, user.get('userId'))))
+        c.broadcast('/room/clan/7/', 'help 1-4', 'bot5', {'userId': 'Ally', 'id': '5'})
+        self.assertEqual(heard, [('/room/clan/7/', 'help 1-4', 'Ally')])
+        self.assertFalse(c.say_as(ME, '/room/clan/7/', 'on my way'))           # no chat connection for that player
+
+
+class CpuJump(unittest.TestCase):
+    def travel(self, ajp=True, here_safe=True, moving=False):
+        started = []
+        items = NS(jump=None, born=0.0, start_jump=lambda dest, loot, now: started.append((dest, loot)) or True)
+        w = NS(items=items, p=NS(d={'pilot': {'uridium': 10 ** 6, 'factionId': 1}}), hero_pos=lambda now: (5000, 5000),
+               in_pvp_peace=lambda x, y: here_safe, peace_gates=lambda: [{'x': 1000, 'y': 1000}], home_station=lambda: None,
+               last_combat=0.0)
+        t = TR.Travel.__new__(TR.Travel)
+        moves = []
+        t.w, t.map_id, t.flying = w, (lambda: 3), (lambda now: moving)
+        t.move_to = lambda x, y, now: moves.append((x, y))
+        t.jump_cfg = lambda: {'cpu_jump': True, 'cpu_jump_hops': 3}
+        import combat_items as CIT
+        patches = [patch.object(CIT, 'has_ajp', lambda p: ajp), patch.object(CIT, 'jump_allowed', lambda loot, m: True),
+                   patch.object(CIT, 'ajp_locked', lambda p, m: False), patch.object(CIT, 'ajp_price', lambda p, m, h: 0),
+                   patch.object(CIT, 'jump_loot', lambda p: None)]
+        return t, started, moves, patches
+
+    def test_long_trip_jumps_from_a_safe_zone(self):
+        t, started, moves, patches = self.travel(here_safe=False)
+        for x in patches:
+            x.start()
+        self.addCleanup(lambda: [x.stop() for x in patches])
+        self.assertIsNone(t.cpu_jump(20, [3, 10, 11], 100.0))                 # two jumps: the portals
+        self.assertEqual(t.cpu_jump(20, [3, 10, 11, 12, 20], 100.0), 'moving')
+        self.assertEqual(moves, [(1000, 1000)])                                  # to the portal's safe zone first
+        self.assertEqual(started, [])
+        t.w.in_pvp_peace = lambda x, y: True
+        self.assertEqual(t.cpu_jump(20, [3, 10, 11, 12, 20], 100.0), 'jumping')
+        self.assertEqual(started, [(20, 'ajp')])
+
+
+class BotLeader(unittest.TestCase):
+    def test_members_follow_or_leave_by_character(self):
+        from bot import society as SO
+        said, left = [], []
+        mk = lambda name, uid, trait: NS(name=name, uid=uid, online=True, o=lambda t, v=trait: v, r=NS(random=lambda: 0.5, uniform=lambda a, b: a),
+                                       memory=NS(relation=lambda n, now: 0.0), event=lambda *a, **k: None, k={}, game_map=3)
+        lead = mk('Lead', 1, 0.5)
+        loyal, rebel = mk('Loyal', 2, 1.0), mk('Rebel', 3, 0.0)
+        rebel.r = NS(random=lambda: 0.3, uniform=lambda a, b: a)
+        y = NS(name_index={'loyal': loyal, 'rebel': rebel}, speak=lambda b, ch, text, now=None: said.append((b.name, ch)))
+        g = NS(leader=1, members=[1, 2, 3])
+        forced = []
+        with patch.object(SO, 'person_of', lambda uid: NS(name={2: 'Loyal', 3: 'Rebel'}.get(uid, 'Lead'))), \
+                patch.object(SO, 'person', lambda b: b), patch.object(GR, 'handle', lambda k, name, f: left.append((k.name, name))), \
+                patch.object(GR, 'recent_deaths', lambda uid, sec, now=None: 0), \
+                patch('bot.brain.force', lambda b, name, **kw: forced.append(b.name)), \
+                patch('bot.speech.template', lambda b, key, **kw: key):
+            SO.lead_group(y, lead, g, [], 1000.0)
+        self.assertEqual(forced, ['Loyal'])
+        self.assertEqual(left, [('Rebel', 'LeaveGroupRequest')])
+        self.assertEqual(said[0], ('Lead', 'group'))
+
+
+if __name__ == '__main__':
+    unittest.main()

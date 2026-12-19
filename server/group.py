@@ -352,10 +352,13 @@ def _accepted(b, a, exit, now):
     old = list(g.members)
     g.members.append(b.uid)
     MEMBER[b.uid] = g.id
-    if _bot(g.leader) and not _bot(b.uid):        # a player under a bot's leadership: the player becomes the leader (bots do not use invite mode or kicking;
-        g.leader = b.uid                          # player report 2026-10-31: "Change invite settings" did not work)
+    # fork (user request 2026-12-19): a bot keeps leading its group when a player joins it (it gives the group its instructions and may kick a
+    # member: bot/society.party); everyone may invite then, so the player is not stuck (player report 2026-10-31: "Change invite settings"
+    # did not work under a bot leader; then the player became the leader)
+    if _bot(g.leader) and not _bot(b.uid) and g.mod != MODE_EVERYONE:
+        g.mod = MODE_EVERYONE
         for x in old:
-            _add(exit, x, ('LeaderChangeCommand', {'leaderId': g.leader}))
+            _add(exit, x, ('InvitationModeModule', {'mode': g.mod}))
     init = group_cmd(g, people, now)
     _add(exit, b.uid, init)
     if new_:
@@ -489,8 +492,26 @@ def _nearby(a, b):
     return a is not None and a['mapId'] == b['mapId'] and abs(a['x'] - b['x']) < POSITION_THRESHOLD and abs(a['y'] - b['y']) < POSITION_THRESHOLD
 
 
+DEATHS = {}                       # fork: member id -> the moments of its recent deaths (a group leader kicks or helps a reckless member)
+DEATH_KEEP = 3600
+
+
+def note_death(uid, now=None):
+    """Fork: a death of a player or a bot (world.hero_death through died, bot/abstract_sim.death), kept for an hour."""
+    now = now or time.time()
+    with LOCK:
+        DEATHS[uid] = [t for t in DEATHS.get(uid, ()) if now - t < DEATH_KEEP] + [now]
+
+
+def recent_deaths(uid, sec, now=None):
+    now = now or time.time()
+    with LOCK:
+        return sum(1 for t in DEATHS.get(uid, ()) if now - t < sec)
+
+
 def died(k):
     """A member was shot (world.hero_death): "%name% was shot down." to the other members (the client writes only its own death)."""
+    note_death(k.uid)
     g = group_of(k.uid)
     if g is not None:
         distribute({u: [stm('msg_grp_member_killed', name=k.name)] for u in list(g.members) if u != k.uid})

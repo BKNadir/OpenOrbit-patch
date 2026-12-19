@@ -3823,5 +3823,22 @@
 "Unknown asteroid: %s": "Asteroide desconocido: %s",
 "{0} of deflector time": "{0} de tiempo de deflector",
 "{0}/10 modules": "{0}/10 módulos",
-"At a battle station": "En una estación de batalla"
+"At a battle station": "En una estación de batalla",
+"Accept group invitations from allies and pilots on my map": "Aceptar invitaciones de grupo de aliados y pilotos de mi mapa",
+"Allies": "Aliados",
+"An ally is a member of your clan, of an allied clan or of your group.": "Un aliado es un miembro de tu clan, de un clan aliado o de tu grupo.",
+"Answer calls for help: \"on my way\" in the chat, then fly to that map and help": "Responder a las llamadas de ayuda: «voy» en el chat, luego ir a ese mapa y ayudar",
+"From (portal jumps)": "A partir de (saltos de portal)",
+"Help an ally in trouble on the map": "Ayudar a un aliado en apuros en el mapa",
+"Invite the ally helped into my group": "Invitar al aliado ayudado a mi grupo",
+"Invited {0} into the group.": "{0} invitado al grupo.",
+"Joined the group of {0}.": "Unido al grupo de {0}.",
+"Leading a group: give instructions in group chat": "Al liderar un grupo: dar instrucciones en el chat del grupo",
+"Leading a group: help a member who keeps dying, then kick them": "Al liderar un grupo: ayudar a un miembro que muere sin parar y luego expulsarlo",
+"Long trips by the jump CPU (from a safe zone)": "Viajes largos con la CPU de salto (desde una zona segura)",
+"No route to {0}: the call for help is dropped.": "Sin ruta hacia {0}: se abandona la llamada de ayuda.",
+"{0} calls for help on {1}: on my way.": "{0} pide ayuda en {1}: voy.",
+"{0} is safe.": "{0} está a salvo.",
+"{0} keeps dying: told to stay close.": "{0} muere sin parar: se le dice que se quede cerca.",
+"{0} kicked from the group: killed {1} times.": "{0} expulsado del grupo: destruido {1} veces."
 }

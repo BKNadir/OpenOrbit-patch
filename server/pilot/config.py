@@ -195,6 +195,8 @@ BLOCKS = {
     'travel': {                                    # Hunt mode: the maps to hunt on
         'maps': ('ints', [], 20),                  # map ids, in order; empty: stay on the map where the bot started
         'leave_empty_sec': ('int', 90, 0, 3600),   # nothing to hunt for this long: on to the next map of the list (0: never)
+        'cpu_jump': ('bool', True),                # fork (user request 2026-12-19): a long trip by the jump CPU (act/travel.cpu_jump)
+        'cpu_jump_hops': ('int', 3, 2, 20),        # from this many portal jumps
     },
     'recover': {                                   # after the ship is destroyed
         'revive': ('bool', True),                  # repair at the base (free) and fly back to the hunting map
@@ -279,6 +281,14 @@ BLOCKS = {
         'follow_dist': ('int', 500, 150, 2000),    # kept within this distance of the member
         'heal_pct': ('int', 70, 0, 100),           # the member's HP at or below which the repair abilities are fired at it
         'quick_sec': ('int', 30, 5, 300),          # the member kills its target alone within this: the bot takes its attackers instead
+    },
+    'allies': {                                    # fork (user request 2026-12-19): the Safety tab's help to allies (tasks/allies.py); an ally is a
+        'answer_calls': ('bool', False),           # member of the clan, of an allied clan or of the group. A call for help in chat: "on my way"
+        'help_nearby': ('bool', False),            # and off to that map; an ally in trouble on the map: its attackers are fought
+        'invite': ('bool', False),                 # the one helped is invited into the group
+        'accept_invites': ('bool', False),         # a group invitation from an ally or a pilot on the same map is accepted
+        'lead': ('bool', False),                   # leading a group: instructions in group chat (the bots follow them or not)
+        'kick_reckless': ('bool', False),          # leading a group: a member that keeps dying is helped, then kicked
     },
     'mining': {                                    # Mining mode: ore only (no hunting)
         'maps': ('ints', [], 20),                  # empty: the map where the bot started
