@@ -242,6 +242,7 @@ const PAGES = [
   { id: 'play', name: N('Play'), ic: 'play', sub: N('See your save, check your settings and start the game.') },
   { id: 'friend', name: N('Play with Friends'), ic: 'users', sub: N("Host a server or join your friend's server. Everyone plays with their own save.") },
   { id: 'saves', name: N('Saves'), ic: 'save', sub: N('Save slots, backups, copying, import and export.') },
+  { id: 'manage', name: N('Manage'), ic: 'users', sub: N("Which player's Discord account each save belongs to, for the OpenOrbit client (Remote access).") },
   { id: 'settings', name: N('Game Settings'), ic: 'sliders', sub: N('Multipliers and rules. Saved automatically; most apply instantly while the game is running.') },
   { id: 'world', name: N('World Editor'), ic: 'globe', sub: N('Change the maps, aliens, quests, shop and auction; create your own worlds.') },
   { id: 'bots', name: N('Bots'), ic: 'bot', beta: true, sub: N('Bots that develop, talk and found clans like real players: create a pack and assign it to a world.') },
@@ -280,6 +281,7 @@ function go(id, push = true) {
   S.timers.forEach(clearInterval); S.timers = [];
   S.page = id; S.sig = {}; document.body.dataset.page = id;      // the page title's scene (panel.css .topbar)
   if (push && location.hash !== '#' + id) history.replaceState(null, '', '#' + id);
+  if (REMOTE && window.parent !== window) window.parent.postMessage({ page: id }, '*');   // the OpenOrbit client's sidebar follows
   document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('active', b.dataset.page === id));
   const p = PAGES.find(x => x.id === id);
   $('#page-title').replaceChildren(T(p.name), ...(p.beta ? [h('span', { class: 'beta-label' }, 'Beta')] : [])); $('#page-sub').textContent = T(p.sub);
@@ -1801,7 +1803,16 @@ async function renderClient(data) {
     h('div', { class: 'set-row' }, h('div', null, h('div', { class: 'name' }, T('Port'))),
       h('div', { class: 'ctl' }, h('input', { class: 'input mono', type: 'number', min: 1024, max: 65535, style: { width: '110px' }, value: cfg.remote_port, onchange: e => saveCfg({ remote_port: +e.target.value }) }))),
     h('div', { class: 'set-row' }, h('div', null, h('div', { class: 'name' }, T('Password')), h('div', { class: 'help' }, T('Leave empty if there is no password'))),
-      h('div', { class: 'ctl' }, h('input', { class: 'input', type: 'password', style: { width: '180px' }, value: cfg.remote_password, onchange: e => saveCfg({ remote_password: e.target.value }) }))));
+      h('div', { class: 'ctl' }, h('input', { class: 'input', type: 'password', style: { width: '180px' }, value: cfg.remote_password, onchange: e => saveCfg({ remote_password: e.target.value }) }))),
+    // fork (user request 2026-12-20): Discord sign-in (remote_accounts.py); the Manage page links the saves to the accounts
+    h('div', { class: 'set-row' }, h('div', null, h('div', { class: 'name' }, T('Public address')), h('div', { class: 'help' }, T('The address players type in the OpenOrbit client, with https:// (for example https://example.duckdns.org). Discord sends them back there after they sign in.'))),
+      h('div', { class: 'ctl' }, h('input', { class: 'input mono', style: { width: '260px' }, placeholder: 'https://', value: cfg.remote_url, onchange: e => saveCfg({ remote_url: e.target.value.trim() }) }))),
+    h('div', { class: 'set-row' }, h('div', null, h('div', { class: 'name' }, T('Discord sign-in')),
+      h('div', { class: 'help' }, T('Players sign in with Discord and only see the saves linked to them (Manage page). Create an application at discord.com/developers (OAuth2), add this redirect: {0}, and paste its client ID and secret here. Nothing about the players is stored but the Discord ID linked to a save.',
+        cfg.remote_url ? cfg.remote_url.replace(/\/+$/, '') + '/auth/discord/callback' : T('(fill in the public address first)')))),
+      h('div', { class: 'ctl stack', style: { gap: '6px' } },
+        h('input', { class: 'input mono', style: { width: '260px' }, placeholder: T('Client ID'), value: cfg.remote_discord_id, onchange: e => saveCfg({ remote_discord_id: e.target.value.trim() }) }),
+        h('input', { class: 'input mono', type: 'password', style: { width: '260px' }, placeholder: T('Client secret'), value: cfg.remote_discord_secret, onchange: e => saveCfg({ remote_discord_secret: e.target.value.trim() }) }))));
   $('#content').replaceChildren(h('div', { class: 'stack' }, h('div', { class: 'grid g2' }, folderCard, dispCard),
     r.runner ? runnerCard(r.runner, cfg, saveCfg) : null, multiCfg, remoteCfg, warn));
   S.sig = S.sig || {}; S.proto = null; S.protoClient = c;
@@ -3033,7 +3044,7 @@ async function auctionEventTick() {
   } catch (e) { /* not in the game */ } finally { auctionEventTick.busy = false; }
 }
 
-const RENDER = { play: renderPlay, friend: renderFriends, saves: () => renderSaves(), settings: renderSettings, events: () => renderEvents(), client: () => renderClient(),
+const RENDER = { play: renderPlay, friend: renderFriends, saves: () => renderSaves(), manage: () => renderManage(), settings: renderSettings, events: () => renderEvents(), client: () => renderClient(),
   calendar: enterCalendar, server: renderServer, panel: renderPanel, world: () => renderWorld(), bots: () => renderBots(), shop: renderShop, hangar: renderHangar, skylab: renderSkylab, auction: renderAuction };
 
 // ------------------------------------------------------------------ startup
@@ -3042,6 +3053,10 @@ async function boot() {
     try { I18N.list = (await api('/api/languages')).languages; } catch (e) { /* the built-in list */ }
     await setLang(new URLSearchParams(location.search).get('lang') || guessLang());
     document.body.classList.add('remote-menus');
+    if (new URLSearchParams(location.search).get('embed')) {     // inside the OpenOrbit client's page: its own sidebar, its page changes
+      document.body.classList.add('embedded');
+      window.addEventListener('message', e => { if (e.data && e.data.go && e.source === window.parent) go(e.data.go); });
+    }
     applyStatic();
     $('#brand-sub').textContent = T('In-game');
     buildNav();

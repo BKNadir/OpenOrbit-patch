@@ -25,7 +25,7 @@ import base64, datetime, json, math, os, re, secrets, shlex, shutil, subprocess,
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 from urllib.error import HTTPError
-from urllib.request import Request, urlopen
+from urllib.request import ProxyHandler, Request, build_opener, urlopen
 
 PANEL_DIR = os.path.dirname(os.path.abspath(__file__))
 SERVER = os.path.dirname(PANEL_DIR)
@@ -883,12 +883,54 @@ def gateway_env(slot):
     """Fork: the remote gateway's settings (OO_GATEWAY; remote_gateway.configure) or None when Remote access is off."""
     if not CFG.get('remote_access'):
         return None
-    return json.dumps({'port': CFG.get('remote_port'), 'address': '0.0.0.0', 'key': FRD.key, 'password': CFG.get('remote_password'),
+    if not CFG.get('remote_secret'):
+        import secrets
+        CFG.update({'remote_secret': secrets.token_urlsafe(32)})
+    return json.dumps({'url': CFG.get('remote_url'), 'discord_id': CFG.get('remote_discord_id'),
+                       'discord_secret': CFG.get('remote_discord_secret'), 'secret': CFG.get('remote_secret'),
+                       'port': CFG.get('remote_port'), 'address': '0.0.0.0', 'key': FRD.key, 'password': CFG.get('remote_password'),
                        'name': CFG.get('remote_name'), 'cert': CFG.get('remote_cert'), 'keyfile': CFG.get('remote_keyfile'),
                        'main': slot or ''})
 
 
 MANAGER.gateway = gateway_env
+
+
+def gateway_recent():
+    """Fork: the players who signed in with Discord since the gateway started (it keeps them in memory only) -> list."""
+    if not (CFG.get('remote_access') and MANAGER.running()):
+        return []
+    req = Request('http://127.0.0.1:%d/api/admin/recent' % CFG.get('remote_port'), headers={'X-Key': FRD.key})
+    try:
+        with build_opener(ProxyHandler({})).open(req, timeout=3) as r:
+            return json.load(r).get('recent') or []
+    except (OSError, ValueError):
+        return []
+
+
+def api_manage():
+    """Fork (user request 2026-12-20): the Manage page: each save and the Discord account it belongs to (OpenOrbit client, Remote access)."""
+    url = CFG.get('remote_url').rstrip('/')
+    on = bool(CFG.get('remote_access') and url and CFG.get('remote_discord_id') and CFG.get('remote_discord_secret'))
+    out = []
+    for e in SAV.list():
+        d = SAV.meta(e['id']).get('discord') or {}
+        out.append({'id': e['id'], 'name': e['name'], 'pilot': e.get('pilot'), 'level': e.get('level'), 'company': e.get('company'),
+                    'discord': {'id': str(d.get('id')), 'name': d.get('name') or ''} if d.get('id') else None})
+    return {'saves': out, 'recent': gateway_recent(), 'discord': on, 'remote': bool(CFG.get('remote_access')),
+            'callback': url + '/auth/discord/callback' if url else ''}
+
+
+def manage_link(b):
+    sid = slot_arg(b)
+    did = re.sub(r'\s', '', str(b.get('discord') or ''))
+    if not did:
+        SAV.set_meta(sid, discord=None)
+        return api_manage()
+    if not re.fullmatch(r'\d{5,25}', did):
+        raise Error(_('A Discord user ID is a number (Discord: Settings > Advanced > Developer mode, then right-click the user > Copy User ID).'))
+    SAV.set_meta(sid, discord={'id': did, 'name': str(b.get('name') or '')[:64]})
+    return api_manage()
 
 
 def multi_status(slots):
@@ -2116,6 +2158,8 @@ def h_get(path, q):
         return seasons_api()
     if path == '/api/season_banners':                # the picker asks again while banners download
         return season_banners()
+    if path == '/api/manage':
+        return api_manage()
     if path == '/api/saves':
         return {'entries': SAV.list(), 'active': SAV.active(), 'trash': SAV.deleted(), 'companies': COMPANIES}
     if path == '/api/saves/admin':                  # the save's admin settings (character editor)
@@ -2203,6 +2247,8 @@ def h_post(path, b):
         raise Error(migration_error())              # saves could not be migrated: no new save, setting ... is written (so it does not conflict on retry)
     if PP.handles(path):                            # Auto Mode (pilot_panel.py)
         return PP.post(path, b)
+    if path == '/api/manage/link':                  # fork: link a save to a Discord account (empty: unlink)
+        return manage_link(b)
     if path.startswith('/api/bot/'):                # Bots (bots.py)
         return bot_post(path, b)
     if path.startswith('/api/world') or path == '/api/saves/world':      # World Editor (worlds.py)

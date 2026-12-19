@@ -21,11 +21,24 @@ player plays a save of this server (the saves stay on the server), the same way 
                                       server's panel channel (panel_channel.py, ?record=<save>), as the panel does for its own player
   GET  /menus/api/languages           the panel's languages
 
-No accounts yet: every save of the server is listed (accounts and their saves come later). An optional server password (password) is
+Discord sign-in (fork, user request 2026-12-20; remote_accounts.py), on when discord_id, discord_secret and url (the address players
+reach, https://...) are set: /api/info says login: "discord"; every request about saves then carries the player's token
+(Authorization: Bearer) and a player sees, plays, renames and deletes only the saves linked to their Discord account (slot.json
+"discord"; the panel's Manage page links them).
+  POST /api/auth/start                -> {state, url}: the client opens url (Discord) in the browser
+  GET  /auth/discord/callback         Discord sends the browser back here: the account is fetched, the token made
+  POST /api/auth/poll {state}         -> {pending} | {token, user} | {error}
+  GET  /api/me                        -> {user} for a valid token
+  POST /api/save/rename {save, name}  the save's name (slot.json name)
+  POST /api/save/delete {save}        the save goes to the trash (save/trash, recoverable from the panel)
+  GET  /api/admin/recent              (X-Key: the management key; the panel) players who signed in since the gateway started
+
+Without Discord, every save of the server is listed. An optional server password (password) is
 asked by /api/join. HTTPS: put the gateway behind a reverse proxy (SWAG, Caddy, nginx: plain HTTP inside, WebSocket upgrade allowed) or
 give it a certificate (--cert, --keyfile). The server must be open in multi-session mode (the panel does it when Remote access is on).
 
-Settings: the OO_GATEWAY environment variable (JSON: port, address, key, password, name, cert, keyfile) or the same names as --arguments.
+Settings: the OO_GATEWAY environment variable (JSON: port, address, key, password, name, cert, keyfile, url, discord_id, discord_secret,
+secret: the token key) or the same names as --arguments.
 """
 import json, os, re, socket, ssl, sys, threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -37,6 +50,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 import paths as PTH          # noqa: E402
+import remote_accounts as ACC  # noqa: E402
 import websocket as WS       # noqa: E402
 
 PLUGIN = os.path.join(HERE, 'panel', 'plugin', 'OpenOrbitPatch.dll')
@@ -69,7 +83,7 @@ HOP = {'connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 
        'host', 'content-length', 'accept-encoding'}
 COMPANIES = {1: 'MMO', 2: 'EIC', 3: 'VRU'}
 CFG = {'port': 8443, 'address': '0.0.0.0', 'key': None, 'password': '', 'name': 'OpenOrbit', 'cert': '', 'keyfile': '',
-       'saves': PTH.SAVES, 'main': ''}
+       'saves': PTH.SAVES, 'main': '', 'url': '', 'discord_id': '', 'discord_secret': '', 'secret': '', 'trash': PTH.TRASH}
 SESSIONS = {}                 # session -> save id (joined through this gateway)
 LOCK = threading.Lock()
 
@@ -121,8 +135,17 @@ def _json(path):
         return {}
 
 
-def saves():
-    """The server's saves (folders with a profile.json in the saves folder)."""
+def discord():
+    """Is the Discord sign-in on?"""
+    return bool(CFG['discord_id'] and CFG['discord_secret'] and CFG['url'] and CFG['secret'])
+
+
+def redirect_uri():
+    return CFG['url'].rstrip('/') + '/auth/discord/callback'
+
+
+def saves(user=None):
+    """The server's saves (folders with a profile.json in the saves folder); with the Discord sign-in, only user's (none without one)."""
     out = []
     root = CFG['saves']
     for s in sorted(os.listdir(root)) if os.path.isdir(root) else []:
@@ -132,6 +155,8 @@ def saves():
         d = _json(p)
         pl, g = d.get('pilot') or {}, d.get('ship') or {}
         meta = _json(os.path.join(root, s, 'slot.json'))
+        if discord() and not (user and str((meta.get('discord') or {}).get('id') or '') == user['id']):
+            continue
         with LOCK:
             open_ = s in SESSIONS.values()
         out.append({'id': s, 'name': meta.get('name') or s, 'pilot': pl.get('userName') or '?', 'level': pl.get('level', 1),
@@ -156,11 +181,13 @@ def game_request(path, body):
         return 502, {'error': 'game', 'message': "The game server can't be reached (%s)." % getattr(e, 'reason', e)}
 
 
-def join(body):
+def join(body, user=None):
+    if discord() and not user:
+        return 401, {'error': 'login', 'message': 'Sign in with Discord first.'}
     if CFG['password'] and str(body.get('password') or '') != CFG['password']:
         return 403, {'error': 'password', 'message': 'Wrong server password.'}
     save = str(body.get('save') or '')
-    if not any(s['id'] == save for s in saves()):
+    if not any(s['id'] == save for s in saves(user)):
         return 404, {'error': 'save', 'message': 'Save not found.'}
     if save == CFG['main']:
         return 409, {'error': 'main', 'message': "This save is played on the server's own computer."}
@@ -183,12 +210,99 @@ def leave(body):
     return code, out
 
 
+def own_save(user, save):
+    """A save the player may rename or delete -> (None, save dict) or (an error reply, None)."""
+    if not discord():
+        return (403, {'error': 'login', 'message': 'Saves can only be managed with the Discord sign-in.'}), None
+    if not user:
+        return (401, {'error': 'login', 'message': 'Sign in with Discord first.'}), None
+    s = next((s for s in saves(user) if s['id'] == str(save or '')), None)
+    if s is None:
+        return (404, {'error': 'save', 'message': 'Save not found.'}), None
+    if s['main'] or s['open']:
+        return (409, {'error': 'busy', 'message': 'This save is being played: close the game first.'}), None
+    return None, s
+
+
+def rename(body, user):
+    err, s = own_save(user, body.get('save'))
+    if err:
+        return err
+    name = str(body.get('name') or '').strip()[:60]
+    if not name:
+        return 400, {'error': 'name', 'message': 'The name cannot be empty.'}
+    p = os.path.join(CFG['saves'], s['id'], 'slot.json')
+    with LOCK:
+        meta = _json(p)
+        meta['name'] = name
+        tmp = p + '.tmp'
+        with open(tmp, 'w', encoding='utf8') as fh:
+            json.dump(meta, fh, ensure_ascii=False, indent=1)
+        os.replace(tmp, p)
+    log('remote player %s renamed save %s' % (user['id'], s['id']))
+    return 200, {'ok': True}
+
+
+def delete(body, user):
+    """To the trash, like the panel's Saves page (saves.SaveStore.delete): recoverable there."""
+    err, s = own_save(user, body.get('save'))
+    if err:
+        return err
+    import shutil, time
+    os.makedirs(CFG['trash'], exist_ok=True)
+    dst = os.path.join(CFG['trash'], '%s_%s' % (s['id'], time.strftime('%Y%m%d_%H%M%S')))
+    try:
+        with LOCK:
+            shutil.move(os.path.join(CFG['saves'], s['id']), dst)
+    except OSError:
+        return 409, {'error': 'busy', 'message': 'The save folder is in use; try again later.'}
+    log('remote player %s deleted save %s (in the trash: %s)' % (user['id'], s['id'], os.path.basename(dst)))
+    return 200, {'ok': True}
+
+
+CALLBACK_PAGE = '''<!doctype html><meta charset="utf-8"><title>OpenOrbit</title>
+<body style="background:#0e1320;color:#e6ebf5;font:16px system-ui,sans-serif;display:grid;place-items:center;height:90vh;text-align:center">
+<div><h2>%s</h2><p>%s</p></div>'''
+
+
+def callback(q):
+    """Discord sent the browser back: -> (status, html). Texts in French and English: the browser shows them, not the client."""
+    state, code = q.get('state', ''), q.get('code', '')
+    if not discord():
+        return 404, CALLBACK_PAGE % ('OpenOrbit', 'Discord sign-in is off on this server.')
+    expired = CALLBACK_PAGE % ('OpenOrbit', 'Cette connexion a expiré : recommencez depuis le client OpenOrbit.<br>'
+                                            'This sign-in expired: start again from the OpenOrbit client.')
+    if not ACC.pending(state):                           # before asking Discord: a stale or forged state costs nothing
+        return 400, expired
+    user, error = None, None
+    if not code:
+        error = q.get('error') or 'refused'
+    else:
+        try:
+            user = ACC.discord_user(CFG['discord_id'], CFG['discord_secret'], redirect_uri(), code)
+        except (OSError, ValueError, KeyError) as e:
+            error = 'discord'
+            log('remote gateway: Discord sign-in failed: %r' % e)
+    if not ACC.finish(state, user, error, CFG['secret']):
+        return 400, expired
+    if user:
+        log('remote gateway: %s signed in with Discord (%s)' % (user['name'], user['id']))
+        return 200, CALLBACK_PAGE % ('Connecté / Signed in', 'Vous pouvez fermer cette page et revenir au client OpenOrbit.<br>'
+                                                           'You can close this page and go back to the OpenOrbit client.')
+    return 403, CALLBACK_PAGE % ('OpenOrbit', 'Connexion refusée par Discord. / Discord refused the sign-in.')
+
+
 def profile(sid):
     with LOCK:
         save = SESSIONS.get(sid)
     if save is None:
         return 404, {'error': 'session', 'message': 'Unknown session.'}
     return 200, {'save': save, 'profile': _json(os.path.join(CFG['saves'], save, 'profile.json'))}
+
+
+def secrets_equal(a, b):
+    import hmac
+    return hmac.compare_digest(a.encode(), b.encode())
 
 
 def channel_key():
@@ -287,6 +401,22 @@ class Handler(BaseHTTPRequestHandler):
             raise ValueError('body too large')
         return self.rfile.read(n) if n else b''
 
+    def user(self):
+        """The signed-in player (Authorization: Bearer <token>) or None."""
+        a = self.headers.get('Authorization') or ''
+        u = ACC.verify(CFG['secret'], a[7:]) if discord() and a.startswith('Bearer ') else None
+        if u:
+            ACC.seen(u)
+        return u
+
+    def html(self, code, text):
+        data = text.encode('utf8')
+        self.send_response(code)
+        self.send_header('Content-Type', 'text/html; charset=utf-8')
+        self.send_header('Content-Length', str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
     def route(self):
         u = urlparse(self.path)
         parts = u.path.lstrip('/').split('/', 1)
@@ -299,16 +429,38 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if self.command == 'GET' and u.path == '/api/info':
                 return self.reply(200, {'name': CFG['name'], 'client_version': client_version(), 'protocol': PROTOCOL,
-                                        'password': bool(CFG['password']), 'plugin': plugin_sha()})
+                                        'password': bool(CFG['password']), 'plugin': plugin_sha(), 'login': 'discord' if discord() else None})
+            if self.command == 'GET' and u.path == '/auth/discord/callback':
+                return self.html(*callback({k: v[0] for k, v in parse_qs(u.query).items()}))
+            if self.command == 'POST' and u.path == '/api/auth/start':
+                if not discord():
+                    return self.reply(404, {'error': 'login', 'message': 'Discord sign-in is off on this server.'})
+                return self.reply(200, ACC.start(CFG['discord_id'], redirect_uri()))
+            if self.command == 'POST' and u.path == '/api/auth/poll':
+                out = ACC.poll(str(json.loads(self.body().decode('utf8') or '{}').get('state') or ''))
+                return self.reply(404, {'error': 'state', 'message': 'This sign-in expired: start again.'}) if out is None else self.reply(200, out)
+            if self.command == 'GET' and u.path == '/api/me':
+                me = self.user()
+                return self.reply(200, {'user': me}) if me else self.reply(401, {'error': 'login', 'message': 'Sign in with Discord first.'})
+            if self.command == 'POST' and u.path in ('/api/save/rename', '/api/save/delete'):
+                b = json.loads(self.body().decode('utf8') or '{}')
+                return self.reply(*(rename if u.path == '/api/save/rename' else delete)(b if isinstance(b, dict) else {}, self.user()))
+            if self.command == 'GET' and u.path == '/api/admin/recent':
+                if not CFG['key'] or not secrets_equal(self.headers.get('X-Key') or '', CFG['key']):
+                    return self.reply(403, {'error': 'key', 'message': 'Forbidden.'})
+                return self.reply(200, {'recent': ACC.recent(), 'discord': discord()})
             if self.command == 'GET' and u.path == '/api/plugin':
                 return self.file(PLUGIN, 'application/octet-stream')
             if self.command == 'GET' and u.path == '/api/saves':
-                return self.reply(200, {'saves': saves()})
+                me = self.user()
+                if discord() and not me:
+                    return self.reply(401, {'error': 'login', 'message': 'Sign in with Discord first.'})
+                return self.reply(200, {'saves': saves(me), 'user': me})
             if self.command == 'GET' and u.path == '/api/profile':
                 return self.reply(*profile((parse_qs(u.query).get('session') or [''])[0]))
             if self.command == 'POST' and u.path in ('/api/join', '/api/leave'):
                 b = json.loads(self.body().decode('utf8') or '{}')
-                return self.reply(*(join(b) if u.path == '/api/join' else leave(b)))
+                return self.reply(*(join(b, self.user()) if u.path == '/api/join' else leave(b)))
         except ValueError as e:
             return self.reply(400, {'error': 'request', 'message': str(e)})
         self.reply(404, {'error': 'path', 'message': 'Not found.'})

@@ -349,3 +349,94 @@ class GameMenus(unittest.TestCase):
         self.assertEqual(self.menu('game/shop', session='nope')[0], 401)
         self.assertEqual(self.menu('game/bot/edit', {})[0], 404)               # only the menus' routes
         self.assertEqual(self.menu('game/season')[0], 404)
+
+
+class DiscordSignIn(unittest.TestCase):
+    """Discord sign-in (fork 2026-12-20, remote_accounts.py): a signed token from the callback, only the player's own saves are listed,
+    played, renamed and deleted (to the trash); nothing about the player is written but the admin's link in slot.json."""
+    @classmethod
+    def setUpClass(cls):
+        Gateway.setUpClass.__func__(cls)
+        cls.trash = tempfile.mkdtemp(prefix='oo_gw_trash_')
+        for slot, owner in (('mdluffy', '111111'), ('alt', '222222')):
+            with open(os.path.join(cls.saves, slot, 'slot.json'), 'w') as fh:
+                json.dump({'name': slot.title(), 'discord': {'id': owner, 'name': 'P' + owner}}, fh)
+        GW.CFG.update({'url': 'https://oo.example', 'discord_id': 'APP', 'discord_secret': 'SEC', 'secret': 'S3CRET', 'main': '',
+                       'trash': cls.trash})
+
+    @classmethod
+    def tearDownClass(cls):
+        GW.CFG.update({'url': '', 'discord_id': '', 'discord_secret': '', 'secret': ''})
+
+    call = Gateway.call
+
+    def req(self, path, body=None, token=None, headers=None):
+        h = dict(headers or {})
+        if token:
+            h['Authorization'] = 'Bearer ' + token
+        req = Request(self.base + path, data=None if body is None else json.dumps(body).encode(), headers=h,
+                      method='POST' if body is not None else 'GET')
+        try:
+            with OPENER.open(req, timeout=5) as r:
+                return r.status, json.loads(r.read() or b'{}')
+        except HTTPError as e:
+            return e.code, json.loads(e.read() or b'{}')
+
+    def sign_in(self, uid, name):
+        from unittest.mock import patch
+        st = self.req('/api/auth/start', {})[1]
+        self.assertIn('redirect_uri=https%3A%2F%2Foo.example%2Fauth%2Fdiscord%2Fcallback', st['url'])
+        self.assertEqual(self.req('/api/auth/poll', {'state': st['state']})[1], {'pending': True})
+        with patch.object(GW.ACC, 'discord_user', lambda cid, sec, red, code: {'id': uid, 'name': name} if code == 'C' else None):
+            code, page, _h = self.call('/auth/discord/callback?code=C&state=' + st['state'])
+        self.assertEqual(code, 200)
+        out = self.req('/api/auth/poll', {'state': st['state']})[1]
+        self.assertEqual(out['user'], {'id': uid, 'name': name})
+        self.assertEqual(self.req('/api/auth/poll', {'state': st['state']})[0], 404)     # given once
+        return out['token']
+
+    def test_info_and_no_token(self):
+        self.assertEqual(self.req('/api/info')[1]['login'], 'discord')
+        self.assertEqual(self.req('/api/saves')[0], 401)
+        self.assertEqual(self.req('/api/saves', token='forged.token')[0], 401)
+        self.assertEqual(self.req('/api/join', {'save': 'mdluffy', 'password': 'pw'})[0], 401)
+        self.assertEqual(self.call('/auth/discord/callback?code=C&state=unknown')[0], 400)
+
+    def test_own_saves_only(self):
+        tok = self.sign_in('111111', 'Luffy')
+        code, out = self.req('/api/saves', token=tok)
+        self.assertEqual(([s['id'] for s in out['saves']], out['user']['id']), (['mdluffy'], '111111'))
+        self.assertEqual(self.req('/api/join', {'save': 'alt', 'password': 'pw'}, tok)[0], 404)       # someone else's save
+        self.assertEqual(self.req('/api/me', token=tok)[1]['user']['name'], 'Luffy')
+        recent = self.req('/api/admin/recent', headers={'X-Key': 'K'})[1]['recent']
+        self.assertIn('111111', [u['id'] for u in recent])
+        self.assertEqual(self.req('/api/admin/recent', headers={'X-Key': 'no'})[0], 403)
+
+    def test_rename_and_delete(self):
+        tok = self.sign_in('222222', 'Other')
+        self.assertEqual(self.req('/api/save/rename', {'save': 'mdluffy', 'name': 'Mine'}, tok)[0], 404)
+        self.assertEqual(self.req('/api/save/rename', {'save': 'alt', 'name': '  '}, tok)[0], 400)
+        self.assertEqual(self.req('/api/save/rename', {'save': 'alt', 'name': 'My alt'}, tok)[0], 200)
+        with open(os.path.join(self.saves, 'alt', 'slot.json')) as fh:
+            meta = json.load(fh)
+        self.assertEqual((meta['name'], meta['discord']['id']), ('My alt', '222222'))         # the link stays
+        with GW.LOCK:
+            GW.SESSIONS['Z' * 24] = 'alt'
+        try:
+            self.assertEqual(self.req('/api/save/delete', {'save': 'alt'}, tok)[0], 409)      # being played
+        finally:
+            with GW.LOCK:
+                GW.SESSIONS.pop('Z' * 24)
+        self.assertEqual(self.req('/api/save/delete', {'save': 'alt'}, tok)[0], 200)
+        self.assertFalse(os.path.exists(os.path.join(self.saves, 'alt')))
+        self.assertTrue([n for n in os.listdir(self.trash) if n.startswith('alt_')])           # recoverable from the panel's trash
+        self.assertEqual(self.req('/api/saves', token=tok)[1]['saves'], [])
+
+    def test_tokens(self):
+        import time
+        acc = GW.ACC
+        t = acc.sign('k', {'id': '5', 'name': 'x'})
+        self.assertEqual(acc.verify('k', t), {'id': '5', 'name': 'x'})
+        self.assertIsNone(acc.verify('other', t))
+        self.assertIsNone(acc.verify('k', t[:-2] + 'AA'))
+        self.assertIsNone(acc.verify('k', t, now=time.time() + acc.TOKEN_SEC + 5))

@@ -1071,3 +1071,5 @@ button.chip:hover { border-color: var(--accent); color: #fff; box-shadow: 0 0 10
 
 /* fork 2026-12-20: the OpenOrbit client's in-game menus (panel.js REMOTE): no panel status, no support link */
 .remote-menus #side-status, .remote-menus #coffee { display: none; }
+.remote-menus.embedded .sidebar { display: none; }
+.remote-menus.embedded .app { grid-template-columns: 1fr; }

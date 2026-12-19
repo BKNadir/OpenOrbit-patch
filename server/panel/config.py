@@ -41,6 +41,10 @@ DEFAULTS = {
     'remote_name': 'OpenOrbit',          # the server's name in the OpenOrbit client
     'remote_cert': '',               # optional certificate and key files: the gateway then speaks HTTPS itself
     'remote_keyfile': '',
+    'remote_url': '',                # the address players reach (https://example.org): Discord sends them back there after signing in
+    'remote_discord_id': '',          # Discord sign-in (remote_accounts.py): the Discord application's client ID and secret
+    'remote_discord_secret': '',
+    'remote_secret': '',              # the key of the players' sign-in tokens (made once by the panel: panel.gateway_env)
     'runner': 'auto',      # Linux and macOS: what launches the client: auto | engine | wine | proton | special (client_runner.py)
     'runner_path': '',         # the wine program, Proton folder or custom command (empty: automatic)
     'wine_prefix': '',                # Wine prefix / Proton data folder (empty: save/wine or save/proton)
