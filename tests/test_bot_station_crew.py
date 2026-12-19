@@ -46,5 +46,31 @@ class Crew(unittest.TestCase):
         self.assertFalse(m.crew_fight(a, [a, enemy], 0))                        # not a crew
 
 
+class ClanWars(unittest.TestCase):
+    def test_clans_at_war_fight_within_one_company(self):
+        from unittest.mock import patch
+        from bot import society as TP
+        fights = []
+        m = MGR.Manager.__new__(MGR.Manager)
+        a, b, c = crew(1, clan=10, roll=0.0), crew(1, clan=20, roll=0.9), crew(1, clan=30, roll=0.9)
+        for x in (a, b, c):
+            x.o = lambda trait: 0.5
+            x.target = None
+        war = lambda x, y: 3 if {x.k['clan'], y.k['clan']} == {10, 20} else 0
+        with patch.object(MGR.S, 'encounter', lambda p, q, y, now: fights.append((p, q))), patch.object(TP, 'clan_relation', war):
+            self.assertTrue(m.war_fights([a, b, c], 0))
+        self.assertEqual(fights, [(a, b)])                                           # the clan at war, not the third one
+
+    def test_pilot_quests_take_own_company_maps(self):
+        from pilot.act import quests as AQ
+        q = AQ.Quests.__new__(AQ.Quests)
+        q.company = lambda: 2
+        ids = {v: k for k, v in AQ.H.NAMES.items()}
+        maps = [ids[n] for n in ('1-3', '2-3', '3-3', '4-4')]
+        self.assertEqual(q.own_first(maps), [ids['2-3']])
+        q.company = lambda: 0
+        self.assertEqual(q.own_first(maps), [ids['4-4']])
+
+
 if __name__ == '__main__':
     unittest.main()

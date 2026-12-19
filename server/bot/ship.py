@@ -1108,8 +1108,8 @@ def can_attack_player(w, n, o, now):
 
 def can_attack_bot(w, n, m, now):
     from . import admin_warnings as AW
-    if not m.alive or m.bot.company == n.bot.company or AW.active(n.bot, 'pvp', now):
-        return False
+    if not m.alive or (m.bot.company == n.bot.company and T.clan_relation(n.bot, m.bot) != 3) or AW.active(n.bot, 'pvp', now):
+        return False                                     # fork: clans at war fight within one company too
     if now < m.__dict__.get('emp_lock', 0) and n.target != m.id:
         return False                                     # its EMP: not selectable again for the daze (active_items.emp)
     if (n.bot.k.get('clan') and n.bot.k.get('clan') == m.bot.k.get('clan')) or T.clan_relation(n.bot, m.bot) in (1, 2):

@@ -87,6 +87,10 @@ class Context:
         return self.y.setting(name, vars) if self.y is not None else vars
 
 
+OWN_MAP_PULL = 0.3          # fork: its company's maps weigh this much more (another company's this much less) when it grinds; PvP hunts and
+#                             groups go where they go
+
+
 def map_candidates(bot, value, y=None):
     """The maps it can enter, by grinding utility. Utility: the gain the personality wants (EP / credits / uridium) - death risk x caution
     - travel cost; hunters and risk-takers like other companies' maps, cautious ones like their own company's. The pack's map limit (the highest
@@ -121,6 +125,10 @@ def map_candidates(bot, value, y=None):
         preference = 1.0 + (0.25 * (o['aggression'] - 0.5) if pvp else 0.1) + (0.15 if m == bot.game_map else 0)
         if owner and owner != company:
             preference -= 0.35 * (1 - o['risk'])
+        if owner == company:
+            preference += OWN_MAP_PULL             # fork (user request 2026-12-19): a bot stays on its company's maps by preference
+        elif owner:
+            preference -= OWN_MAP_PULL
         # crowding: bots on a map share the same aliens (real players drift to empty maps; avoids piling onto the starting maps)
         crowd = len(y.on_map.get(m, ())) - (1 if m == bot.game_map else 0) if y is not None else 0
         utility = (earnings / 1000.0) * preference * (1 - min(0.9, risk)) / (1 + 0.04 * max(0, crowd)) - jump * 0.03 * (1.2 - o['patience'])

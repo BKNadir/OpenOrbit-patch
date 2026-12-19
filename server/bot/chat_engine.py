@@ -270,7 +270,8 @@ class ChatEngine:
                 self.speak(b, channel, SPC.template(b, 'reply_question'), now=now)
 
     def help_call(self, name, who, game_map, candidates, channel, now, max_count=None, required=False, silent=False):
-        """Call for help: some of the helpful bots from the same company that can enter and reach that map come -> those who come.
+        """Call for help: some of the helpful bots from the same company (or the caller's clan, whatever its company: fork) that can enter
+        and reach that map come -> those who come.
         required: the decision is someone else's, no probability roll; silent: no template reply is written (in Advanced mode the model says the reply)."""
         if not self.permission('assist'):
             return []
@@ -290,8 +291,9 @@ class ChatEngine:
         for b in sorted(candidates, key=lambda b: -b.o('helpfulness') * b.r.uniform(0.6, 1.4)):
             if len(incoming) >= (max_count or self.setting('help_max', 3)):
                 break
-            if b.company != fac or not K.can_enter(m, b.company, b.level) or not K.route(b.game_map, m, b.company, b.level):
-                continue
+            mate = bool(who.get('clanTag')) and b.profile is not None and b.profile.d['pilot'].get('clanTag') == who['clanTag']
+            if (b.company != fac and not mate) or not K.can_enter(m, b.company, b.level) or not K.route(b.game_map, m, b.company, b.level):
+                continue                     # fork (user request 2026-12-19): a clan mate of another company comes too (a multi-company clan)
             p = 0.15 + 0.6 * b.o('helpfulness') + 0.5 * b.memory.relation(name, now) - 0.3 * b.mood['fatigue']
             if b.target is not None and b.target.name in ('quest', 'group'):
                 p -= 0.2

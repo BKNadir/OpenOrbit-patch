@@ -103,6 +103,8 @@ def next_up(bot):
                 types = {t for k in c['matches'] for t in npc_types(k)}
                 maps = [m for m in K.MAPS if K.can_enter(m, bot.company, bot.level)
                         and any(v['tip'] in types for v, _ in K.map_npcs(m))]
+                # fork (user report 2026-12-19): its own company's maps first (they went to the other companies' maps), else no company's
+                maps = [m for m in maps if K.H.company(m) == bot.company] or [m for m in maps if not K.H.company(m)] or maps
             maps = [m for m in maps if K.can_enter(m, bot.company, bot.level)]
             return c, maps
         if q['ordered']:

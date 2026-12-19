@@ -23,6 +23,7 @@ from .goals import shopping as SHOP
 
 ABSTRACT_SEC = 5.0
 PVP_SEC = 10.0
+WAR_FIGHT_P = 0.03             # fork: per PvP round, a member of a clan at war attacks an enemy clan's member on its map (war_fights)
 CREW_FIGHT_P = 0.25            # fork: per PvP round, a station crew member attacks an enemy crew at the same asteroid (crew_fight)
 SIGNUP_SEC = 60.0
 LOGIN_RETRY_SEC = 60.0
@@ -565,7 +566,11 @@ class Manager(ChatEngine):
             if m not in K.MAPS:
                 continue                                 # gate maps: each bot has its own copy
             live = [b for b in s if b.dead_until <= now and b.body is None and not b.en_route]
-            if len(live) < 2 or not K.pvp_map(m, live[0].company) and len({b.company for b in live}) < 2:
+            if len(live) < 2:
+                continue
+            if self.war_fights(live, now):
+                continue                                 # fork: clans at war met here (any company, its own maps too)
+            if not K.pvp_map(m, live[0].company) and len({b.company for b in live}) < 2:
                 continue
             companies = {}
             for b in live:
@@ -606,6 +611,27 @@ class Manager(ChatEngine):
                 result = S.encounter(a, target, self, now)
                 if result and result[0] == 'won' and result[1].k.get('quest'):
                     QU.advance(result[1], QU.KILL_PLAYERS, game_map=result[1].game_map, y=self)
+
+    def war_fights(self, live, now):
+        """Fork (user request 2026-12-19): members of two clans at war on the same map fight, whatever their company (a war inside one
+        company is fought on its own maps): each one may attack a member of an enemy clan there (WAR_FIGHT_P, more when hunting). -> whether
+        a fight was drawn on this map this round."""
+        from . import society as TP
+        clans = {b.k.get('clan') for b in live if b.k.get('clan')}
+        if len(clans) < 2:
+            return False
+        fought = False
+        for a in live:
+            if a.dead_until > now or not a.k.get('clan'):
+                continue
+            hunt = a.target is not None and a.target.name in ('pvp', 'station')
+            if a.r.random() >= (WAR_FIGHT_P * 3 if hunt else WAR_FIGHT_P) * (0.5 + a.o('aggression')):
+                continue
+            rivals = [h for h in live if h is not a and h.dead_until <= now and h.k.get('clan') and TP.clan_relation(a, h) == 3]
+            if rivals:
+                S.encounter(a, a.r.choice(rivals), self, now)
+                fought = True
+        return fought
 
     def crew_fight(self, a, live, now):
         """Fork (user request 2026-12-19): station crews of different companies at the same asteroid fight (goals/station.py), more

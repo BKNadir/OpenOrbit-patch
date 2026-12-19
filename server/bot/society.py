@@ -575,6 +575,9 @@ def _members(c):
     return {str(a).lower() for a in c.get('members', {})}
 
 
+SAME_COMPANY_WAR = 0.3      # fork: the chance that an aggressive leader weighs a war on a clan of its own company with no grudge
+
+
 def diplomacy(y, b, k, kl, now):
     """A clan leader's diplomacy, with the game's clan diplomacy (alliance 1, non-aggression 2, war 3, peace request 0): replies to incoming
     requests within a few minutes (including your clan's), and sends requests itself from time to time. Alliance or non-aggression with
@@ -636,6 +639,10 @@ def diplomacy(y, b, k, kl, now):
         if cc == company:
             kind = 1 if b.o('sociability') > 0.5 else 2
             candidates.append((0.4 * b.o('sociability') + 0.3 * size + b.r.uniform(0, 0.3), kind, c))
+            grudge = len(_members(c) & enemies)
+            if b.o('aggression') > 0.5 and len(wars) < 2 and (grudge or b.r.random() < SAME_COMPANY_WAR):
+                # fork (user request 2026-12-19): an occasional war between two clans of one company (they fight on its own maps)
+                candidates.append((0.35 * b.o('aggression') + 0.2 * size + 0.25 * min(3, grudge) + b.r.uniform(0, 0.3), 3, c))
         elif cc and b.o('aggression') > 0.55 and len(wars) < 2:
             grudge = len(_members(c) & enemies)
             candidates.append((0.4 * b.o('aggression') + 0.3 * size + 0.25 * min(3, grudge) + b.r.uniform(0, 0.3), 3, c))

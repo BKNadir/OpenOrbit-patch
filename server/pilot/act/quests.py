@@ -155,6 +155,12 @@ class Quests:
             found = set(s) if found is None else found & s
         return sorted(found or ())
 
+    def own_first(self, maps):
+        """Fork (user report 2026-12-19: alien quests with no map named always went to MMO maps, the lowest ids): the player's own
+        company's maps when there are any, else the maps of no company (4-x, 5-x ...), else all of them."""
+        own = [m for m in maps if H.company(m) == self.company()]
+        return own or [m for m in maps if not H.company(m)] or maps
+
     def summon_maps(self, summoners):
         """The maps within reach where one of `summoners` spawns: the player's own company's when there are any, else all of them."""
         reach = [m for m in NPC_MAPS if self.reach(m) and self.map_tips(m) & set(summoners)]
@@ -274,7 +280,7 @@ class Quests:
                 return None                                 # forbidden aliens
             permanent = {x for x in NPC_MAPS if self.map_tips(x) & set(types)}
             if maps is None:
-                maps = sorted(x for x in permanent if self.reach(x))
+                maps = self.own_first(sorted(x for x in permanent if self.reach(x)))
             summon = []
             if not permanent & set(maps or ()):             # no permanent spawn here: another brings them out when hit
                 summon = self.summoners(types)              # a Cubikon's Protegits (alien_abilities.json summon_on_hit)
