@@ -10,7 +10,7 @@ player plays a save of this server (the saves stay on the server), the same way 
   GET  /api/info                      {name, client_version, protocol, password, plugin}
   GET  /api/plugin                    the client plugin this server was built with (panel/plugin/OpenOrbitPatch.dll; plugin: its SHA-256)
   GET  /api/saves                     the server's saves [{id, name, pilot, level, company, ship, main, open}]
-  POST /api/join  {save, password}    the save is added to the game server (POST /local/add) -> {session, uid, ongoing}
+  POST /api/join  {save, password, auto_login}  the save is added to the game server (POST /local/add) -> {session, uid, ongoing}
   POST /api/leave {session}           the save is released (POST /local/remove): the final state is written
   GET  /api/profile?session=          the profile of a joined save (the client's web login cookies are made on the server)
   *    /web8090/<path>, /web80/<path>  the web login (web.py), passed through
@@ -215,6 +215,15 @@ def join(body, user=None):
         return 404, {'error': 'save', 'message': 'Save not found.'}
     if save == CFG['main']:
         return 409, {'error': 'main', 'message': "This save is played on the server's own computer."}
+    if 'auto_login' in body:                          # fork 2026-12-20: the client's "Log in automatically" (web.auto_start reads slot.json)
+        p = os.path.join(CFG['saves'], save, 'slot.json')
+        with LOCK:
+            meta = _json(p)
+            if bool(meta.get('auto_login')) != bool(body['auto_login']):
+                meta['auto_login'] = bool(body['auto_login'])
+                with open(p + '.tmp', 'w', encoding='utf8') as fh:
+                    json.dump(meta, fh, ensure_ascii=False, indent=1)
+                os.replace(p + '.tmp', p)
     code, out = game_request('/local/add', {'record': save, 'route': os.path.join(CFG['saves'], save, 'profile.json')})
     if code == 200:
         with LOCK:
