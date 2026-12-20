@@ -161,10 +161,25 @@ def saves(user=None):
             continue
         with LOCK:
             open_ = s in SESSIONS.values()
-        out.append({'id': s, 'name': meta.get('name') or s, 'pilot': pl.get('userName') or '?', 'level': pl.get('level', 1),
-                    'company': COMPANIES.get(pl.get('factionId'), '?'), 'ship': g.get('typeId'), 'main': s == CFG['main'],
-                    'open': open_})
+        e = {'id': s, 'name': meta.get('name') or s, 'pilot': pl.get('userName') or '?', 'level': pl.get('level', 1),
+             'company': COMPANIES.get(pl.get('factionId'), '?'), 'ship': g.get('typeId'), 'main': s == CFG['main'], 'open': open_}
+        try:                                          # fork 2026-12-20: what the client's save card shows (the panel's summary)
+            sm = _summary(d)
+            e.update({k: sm.get(k) for k in ('ship_name', 'map', 'credits', 'uridium', 'honor', 'ep', 'clan', 'play_sec')})
+        except Exception:                             # noqa: BLE001 - an odd profile still lists
+            pass
+        out.append(e)
     return out
+
+
+def _summary(d):
+    """The panel's save summary (saves.profile_summary), its ship's name as ship_name."""
+    if os.path.join(HERE, 'panel') not in sys.path:
+        sys.path.append(os.path.join(HERE, 'panel'))
+    import saves as SV
+    sm = SV.profile_summary(d)
+    sm['ship_name'] = sm.pop('ship', None)
+    return sm
 
 
 def game_request(path, body):

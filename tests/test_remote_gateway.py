@@ -447,7 +447,9 @@ class DiscordSignIn(unittest.TestCase):
             self.assertEqual(json.load(fh)['discord'], {'id': '333333', 'name': 'New'})
         with open(os.path.join(self.saves, out['save'], 'profile.json')) as fh:
             self.assertEqual(json.load(fh)['pilot']['userName'], 'Rookie')
-        self.assertEqual([s['id'] for s in self.req('/api/saves', token=tok)[1]['saves']], [out['save']])
+        listed = self.req('/api/saves', token=tok)[1]['saves']
+        self.assertEqual([s['id'] for s in listed], [out['save']])
+        self.assertTrue(listed[0]['ship_name'] and listed[0]['map'] and listed[0]['credits'] is not None)   # the client's save card
         code, out = self.req('/api/save/create', {'pilot': 'Second', 'company': 2}, tok)
         self.assertEqual((code, out['args']), (409, [1]))                                                      # the limit
         self.assertEqual(self.req('/api/save/create', {'pilot': 'Nobody', 'company': 1})[0], 401)
