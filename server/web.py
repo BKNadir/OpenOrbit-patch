@@ -73,6 +73,11 @@ def auto_start(path=None):
             return True
     except (OSError, ValueError, AttributeError, ImportError):
         pass
+    try:                                              # fork 2026-12-20: the OpenOrbit client's "Log in automatically" for its save
+        if json.load(open(os.path.join(os.path.dirname(path or PROFILE_PATH or default_profile()), 'slot.json'), encoding='utf8')).get('auto_login'):
+            return True
+    except (OSError, ValueError, AttributeError, TypeError):
+        pass
     try:
         d = json.load(open(path or PROFILE_PATH or default_profile(), encoding='utf8'))
         gp = (d.get('settings') or {}).get('gameplaySettingsModule') or {}

@@ -32,7 +32,7 @@ def web_auto_start():
     src = (ROOT / 'server' / 'web.py').read_text(encoding='utf8')
     tree = ast.parse(src)
     tree.body = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'auto_start']
-    ns = {'json': json, 'PROFILE_PATH': None, 'default_profile': lambda: '/nonexistent'}
+    ns = {'json': json, 'os': os, 'PROFILE_PATH': None, 'default_profile': lambda: '/nonexistent'}
     exec(compile(tree, 'web.py', 'exec'), ns)
     return ns['auto_start']
 
@@ -50,6 +50,16 @@ class AutoLogin(unittest.TestCase):
     def write(self, path, d):
         with open(path, 'w', encoding='utf8') as f:
             json.dump(d, f)
+
+    def test_the_clients_choice_for_its_save(self):
+        """Fork 2026-12-20: the OpenOrbit client's "Log in automatically" (remote_gateway.join writes slot.json auto_login)."""
+        auto_start = web_auto_start()
+        self.write(self.prof, {'settings': {'gameplaySettingsModule': {'notSet': False, 'autoStart': False}}})
+        self.assertFalse(auto_start(self.prof))
+        self.write(os.path.join(self.dir, 'slot.json'), {'name': 'x', 'auto_login': True})
+        self.assertTrue(auto_start(self.prof))
+        self.write(os.path.join(self.dir, 'slot.json'), {'name': 'x', 'auto_login': False})
+        self.assertFalse(auto_start(self.prof))
 
     def test_panel_option_wins(self):
         auto_start = web_auto_start()

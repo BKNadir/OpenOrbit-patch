@@ -507,6 +507,16 @@ class DiscordSignIn(unittest.TestCase):
                 post(tok)
             self.assertEqual(e.exception.code, 409)                    # taken once: no one replaces them
 
+    def test_join_keeps_the_clients_auto_login(self):
+        from unittest.mock import patch
+        tok = self.sign_in('111111', 'Luffy')
+        with patch.object(GW, 'game_request', lambda path, body: (200, {'session': 'S' * 24, 'uid': 5})):
+            self.assertEqual(self.req('/api/join', {'save': 'mdluffy', 'password': 'pw', 'auto_login': True}, tok)[0], 200)
+        with open(os.path.join(self.saves, 'mdluffy', 'slot.json')) as fh:
+            self.assertTrue(json.load(fh)['auto_login'])
+        with GW.LOCK:
+            GW.SESSIONS.pop('S' * 24, None)
+
     def test_tokens(self):
         import time
         acc = GW.ACC
