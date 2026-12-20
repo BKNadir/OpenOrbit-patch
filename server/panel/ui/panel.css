@@ -313,6 +313,13 @@ input[type=range]::-webkit-slider-runnable-track { height: 4px; border-radius: 1
 input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; margin-top: -5px; background: #eafcff;
   border: 2px solid var(--accent); transform: rotate(45deg); box-shadow: 0 0 10px rgba(64, 223, 255, .6); }
 input[type=range]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 4px rgba(64, 223, 255, .3); }
+/* Firefox (the panel opened in a browser, e.g. a dedicated server's): the same track and thumb; separate rules, a ::-moz selector in a
+   ::-webkit list would drop the whole rule in the other browser */
+input[type=range]::-moz-range-track { height: 4px; border-radius: 1px; border: 0;
+  background: linear-gradient(90deg, var(--accent-deep), var(--accent) var(--p, 50%), rgba(110, 160, 220, .18) var(--p, 50%)); }
+input[type=range]::-moz-range-thumb { width: 10px; height: 10px; background: #eafcff; border: 2px solid var(--accent); border-radius: 0;
+  transform: rotate(45deg); box-shadow: 0 0 10px rgba(64, 223, 255, .6); }
+input[type=range]:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 4px rgba(64, 223, 255, .3); }
 .radio-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 .radio-card { border: 1px solid var(--line-2); border-radius: var(--radius); padding: 12px 14px; cursor: pointer; background: rgba(4, 9, 18, .7); transition: .15s;
   display: grid; gap: 3px; position: relative; overflow: hidden; }
