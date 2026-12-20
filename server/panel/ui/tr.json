@@ -3869,5 +3869,7 @@
 "(fill in the public address first)": "(önce genel adresi doldurun)",
 "Client ID": "İstemci kimliği",
 "Client secret": "İstemci gizli anahtarı",
-"A Discord user ID is a number (Discord: Settings > Advanced > Developer mode, then right-click the user > Copy User ID).": "Discord kullanıcı kimliği bir sayıdır (Discord: Ayarlar > Gelişmiş > Geliştirici modu, sonra kullanıcıya sağ tıklayın > Kullanıcı kimliğini kopyala)."
+"A Discord user ID is a number (Discord: Settings > Advanced > Developer mode, then right-click the user > Copy User ID).": "Discord kullanıcı kimliği bir sayıdır (Discord: Ayarlar > Gelişmiş > Geliştirici modu, sonra kullanıcıya sağ tıklayın > Kullanıcı kimliğini kopyala).",
+"Saves a player may create": "Bir oyuncunun oluşturabileceği kayıtlar",
+"With the Discord sign-in, a player creates their own saves from the OpenOrbit client, linked to their account (0: only you create them, on the Saves page).": "Discord ile girişte oyuncu kendi kayıtlarını OpenOrbit istemcisinden oluşturur, hesabına bağlanır (0: yalnızca siz Kayıtlar sayfasında oluşturursunuz)."
 }

@@ -3869,5 +3869,7 @@
 "(fill in the public address first)": "(najpierw uzupełnij adres publiczny)",
 "Client ID": "ID klienta",
 "Client secret": "Sekret klienta",
-"A Discord user ID is a number (Discord: Settings > Advanced > Developer mode, then right-click the user > Copy User ID).": "ID użytkownika Discord to liczba (Discord: Ustawienia > Zaawansowane > Tryb dewelopera, potem prawy klik na użytkownika > Kopiuj ID użytkownika)."
+"A Discord user ID is a number (Discord: Settings > Advanced > Developer mode, then right-click the user > Copy User ID).": "ID użytkownika Discord to liczba (Discord: Ustawienia > Zaawansowane > Tryb dewelopera, potem prawy klik na użytkownika > Kopiuj ID użytkownika).",
+"Saves a player may create": "Zapisy, które gracz może utworzyć",
+"With the Discord sign-in, a player creates their own saves from the OpenOrbit client, linked to their account (0: only you create them, on the Saves page).": "Przy logowaniu przez Discord gracz tworzy własne zapisy w kliencie OpenOrbit, powiązane z jego kontem (0: tylko ty je tworzysz, na stronie Zapisy)."
 }
