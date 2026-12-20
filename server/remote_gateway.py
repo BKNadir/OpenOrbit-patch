@@ -31,6 +31,8 @@ reach, https://...) are set: /api/info says login: "discord"; every request abou
   GET  /api/me                        -> {user} for a valid token
   POST /api/save/rename {save, name}  the save's name (slot.json name)
   POST /api/save/delete {save}        the save goes to the trash (save/trash, recoverable from the panel)
+  POST /api/save/create {pilot, company}   a new save of the player's, linked to their account (fork 2026-12-20): at most save_limit
+                                      saves per account (0: off), a pilot name not used on the server; game settings from the main save
   GET  /api/admin/recent              (X-Key: the management key; the panel) players who signed in since the gateway started
 
 Without Discord, every save of the server is listed. An optional server password (password) is
@@ -83,7 +85,7 @@ HOP = {'connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 
        'host', 'content-length', 'accept-encoding'}
 COMPANIES = {1: 'MMO', 2: 'EIC', 3: 'VRU'}
 CFG = {'port': 8443, 'address': '0.0.0.0', 'key': None, 'password': '', 'name': 'OpenOrbit', 'cert': '', 'keyfile': '',
-       'saves': PTH.SAVES, 'main': '', 'url': '', 'discord_id': '', 'discord_secret': '', 'secret': '', 'trash': PTH.TRASH}
+       'saves': PTH.SAVES, 'main': '', 'url': '', 'discord_id': '', 'discord_secret': '', 'secret': '', 'trash': PTH.TRASH, 'save_limit': 1}
 SESSIONS = {}                 # session -> save id (joined through this gateway)
 LOCK = threading.Lock()
 
@@ -104,7 +106,7 @@ def configure(argv=None, env=None):
             d[k] = v
     for k in CFG:
         if k in d and d[k] is not None:
-            CFG[k] = int(d[k]) if k == 'port' else str(d[k])
+            CFG[k] = int(d[k]) if k in ('port', 'save_limit') else str(d[k])
     return CFG
 
 
@@ -222,6 +224,59 @@ def own_save(user, save):
     if s['main'] or s['open']:
         return (409, {'error': 'busy', 'message': 'This save is being played: close the game first.'}), None
     return None, s
+
+
+def owned(user):
+    """The saves linked to this Discord account (saves() lists only those with the Discord sign-in)."""
+    return saves(user) if discord() else []
+
+
+def pilot_taken(name):
+    """Is this pilot name used by a save of the server (any account, case ignored)?"""
+    root, n = CFG['saves'], name.strip().lower()
+    for s in os.listdir(root) if os.path.isdir(root) else ():
+        p = _json(os.path.join(root, s, 'profile.json'))
+        if str(((p or {}).get('pilot') or {}).get('userName') or '').strip().lower() == n:
+            return True
+    return False
+
+
+def create(body, user):
+    """A new save for the signed-in player (panel saves.Saves.create: profile_tool), linked to their Discord account."""
+    if not discord():
+        return 403, {'error': 'login', 'message': 'Saves can only be managed with the Discord sign-in.'}
+    if not user:
+        return 401, {'error': 'login', 'message': 'Sign in with Discord first.'}
+    limit = int(CFG['save_limit'] or 0)
+    if limit <= 0:
+        return 403, {'error': 'create', 'message': 'This server does not let players create saves: ask its admin.'}
+    if len(owned(user)) >= limit:
+        return 409, {'error': 'limit', 'message': 'You already have %s save(s) on this server, the most it allows.', 'args': [limit]}
+    pilot = str(body.get('pilot') or '').strip()
+    import names as NAMES
+    if NAMES.problem(pilot):
+        return 400, {'error': 'name', 'message': 'The pilot name must be 3-20 characters, without %s.', 'args': [NAMES.SHOWN]}
+    try:
+        company = int(body.get('company'))
+    except (TypeError, ValueError):
+        company = 0
+    if company not in (1, 2, 3):
+        return 400, {'error': 'company', 'message': 'Choose a company (MMO, EIC or VRU).'}
+    if os.path.join(HERE, 'panel') not in sys.path:
+        sys.path.append(os.path.join(HERE, 'panel'))
+    import saves as SV
+    store = SV.Saves(None, root=CFG['saves'], trash=CFG['trash'])
+    with LOCK:                                        # one at a time: the name check and the creation together
+        if pilot_taken(pilot):
+            return 409, {'error': 'name', 'message': 'This pilot name is already taken on this server.'}
+        try:
+            sid = store.create(pilot, pilot, company, settings_source=CFG['main'] or None)
+        except SV.SaveError as e:
+            log('remote player %s: save not created: %s' % (user['id'], e))
+            return 400, {'error': 'create', 'message': 'The save could not be created.'}
+        store.set_meta(sid, discord={'id': user['id'], 'name': user.get('name') or ''})
+    log('remote player %s created save %s (%s)' % (user['id'], sid, pilot))
+    return 200, {'ok': True, 'save': sid}
 
 
 def rename(body, user):
@@ -429,7 +484,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if self.command == 'GET' and u.path == '/api/info':
                 return self.reply(200, {'name': CFG['name'], 'client_version': client_version(), 'protocol': PROTOCOL,
-                                        'password': bool(CFG['password']), 'plugin': plugin_sha(), 'login': 'discord' if discord() else None})
+                                        'password': bool(CFG['password']), 'plugin': plugin_sha(), 'login': 'discord' if discord() else None,
+                                        'create': int(CFG['save_limit'] or 0) if discord() else 0})
             if self.command == 'GET' and u.path == '/auth/discord/callback':
                 return self.html(*callback({k: v[0] for k, v in parse_qs(u.query).items()}))
             if self.command == 'POST' and u.path == '/api/auth/start':
@@ -442,9 +498,10 @@ class Handler(BaseHTTPRequestHandler):
             if self.command == 'GET' and u.path == '/api/me':
                 me = self.user()
                 return self.reply(200, {'user': me}) if me else self.reply(401, {'error': 'login', 'message': 'Sign in with Discord first.'})
-            if self.command == 'POST' and u.path in ('/api/save/rename', '/api/save/delete'):
+            if self.command == 'POST' and u.path in ('/api/save/rename', '/api/save/delete', '/api/save/create'):
                 b = json.loads(self.body().decode('utf8') or '{}')
-                return self.reply(*(rename if u.path == '/api/save/rename' else delete)(b if isinstance(b, dict) else {}, self.user()))
+                fn = {'/api/save/rename': rename, '/api/save/delete': delete, '/api/save/create': create}[u.path]
+                return self.reply(*fn(b if isinstance(b, dict) else {}, self.user()))
             if self.command == 'GET' and u.path == '/api/admin/recent':
                 if not CFG['key'] or not secrets_equal(self.headers.get('X-Key') or '', CFG['key']):
                     return self.reply(403, {'error': 'key', 'message': 'Forbidden.'})

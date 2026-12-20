@@ -44,6 +44,7 @@ DEFAULTS = {
     'remote_url': '',                # the address players reach (https://example.org): Discord sends them back there after signing in
     'remote_discord_id': '',          # Discord sign-in (remote_accounts.py): the Discord application's client ID and secret
     'remote_discord_secret': '',
+    'remote_save_limit': 1,           # saves a player signed in with Discord may create from the client (0: none; remote_gateway.create)
     'remote_secret': '',              # the key of the players' sign-in tokens (made once by the panel: panel.gateway_env)
     'runner': 'auto',      # Linux and macOS: what launches the client: auto | engine | wine | proton | special (client_runner.py)
     'runner_path': '',         # the wine program, Proton folder or custom command (empty: automatic)
@@ -65,7 +66,7 @@ CHOICES = {'window_mode': ('windowed', 'fullscreen', 'borderless'), 'when_client
            'when_window_closes': ('wait', 'close'), 'update': ('auto', 'notify', 'off'),
            'runner': ('auto', 'engine', 'wine', 'proton', 'special')}
 LIMITS = {'width': (640, 7680), 'height': (480, 4320), 'monitor': (0, 8), 'backup_count': (1, 200), 'backup_interval_min': (0, 600),
-          'friend_max': (1, 16), 'multi_client_max': (1, 8), 'remote_port': (1024, 65535)}
+          'friend_max': (1, 16), 'multi_client_max': (1, 8), 'remote_port': (1024, 65535), 'remote_save_limit': (0, 20)}
 
 
 def clean(key, v):

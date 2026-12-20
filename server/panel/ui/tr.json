@@ -3879,5 +3879,7 @@
 "Sign in": "Giriş yap",
 "Wrong password.": "Yanlış parola.",
 "Dedicated server": "Adanmış sunucu",
-"Start and stop the server; the save shown gives it its world and game settings.": "Sunucuyu başlatın ve durdurun; gösterilen kayıt ona dünyasını ve oyun ayarlarını verir."
+"Start and stop the server; the save shown gives it its world and game settings.": "Sunucuyu başlatın ve durdurun; gösterilen kayıt ona dünyasını ve oyun ayarlarını verir.",
+"Saves a player may create": "Bir oyuncunun oluşturabileceği kayıtlar",
+"With the Discord sign-in, a player creates their own saves from the OpenOrbit client, linked to their account (0: only you create them, on the Saves page).": "Discord ile girişte oyuncu kendi kayıtlarını OpenOrbit istemcisinden oluşturur, hesabına bağlanır (0: yalnızca siz Kayıtlar sayfasında oluşturursunuz)."
 }

@@ -896,7 +896,7 @@ def gateway_env(slot):
     if not CFG.get('remote_secret'):
         import secrets
         CFG.update({'remote_secret': secrets.token_urlsafe(32)})
-    return json.dumps({'url': CFG.get('remote_url'), 'discord_id': CFG.get('remote_discord_id'),
+    return json.dumps({'url': CFG.get('remote_url'), 'discord_id': CFG.get('remote_discord_id'), 'save_limit': CFG.get('remote_save_limit'),
                        'discord_secret': CFG.get('remote_discord_secret'), 'secret': CFG.get('remote_secret'),
                        'port': CFG.get('remote_port'), 'address': '0.0.0.0', 'key': FRD.key, 'password': CFG.get('remote_password'),
                        'name': CFG.get('remote_name'), 'cert': CFG.get('remote_cert'), 'keyfile': CFG.get('remote_keyfile'),

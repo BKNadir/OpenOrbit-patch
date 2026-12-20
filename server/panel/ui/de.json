@@ -3879,5 +3879,7 @@
 "Sign in": "Anmelden",
 "Wrong password.": "Falsches Passwort.",
 "Dedicated server": "Dedizierter Server",
-"Start and stop the server; the save shown gives it its world and game settings.": "Server starten und stoppen; der angezeigte Spielstand gibt ihm seine Welt und Spieleinstellungen."
+"Start and stop the server; the save shown gives it its world and game settings.": "Server starten und stoppen; der angezeigte Spielstand gibt ihm seine Welt und Spieleinstellungen.",
+"Saves a player may create": "Spielstände, die ein Spieler erstellen darf",
+"With the Discord sign-in, a player creates their own saves from the OpenOrbit client, linked to their account (0: only you create them, on the Saves page).": "Mit der Discord-Anmeldung erstellt ein Spieler seine eigenen Spielstände im OpenOrbit-Client, mit seinem Konto verknüpft (0: nur du erstellst sie, auf der Seite Spielstände)."
 }

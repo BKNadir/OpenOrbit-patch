@@ -1827,6 +1827,10 @@ async function renderClient(data) {
     // fork (user request 2026-12-20): Discord sign-in (remote_accounts.py); the Manage page links the saves to the accounts
     h('div', { class: 'set-row' }, h('div', null, h('div', { class: 'name' }, T('Public address')), h('div', { class: 'help' }, T('The address players type in the OpenOrbit client, with https:// (for example https://example.duckdns.org). Discord sends them back there after they sign in.'))),
       h('div', { class: 'ctl' }, h('input', { class: 'input mono', style: { width: '260px' }, placeholder: 'https://', value: cfg.remote_url, onchange: e => saveCfg({ remote_url: e.target.value.trim() }) }))),
+    h('div', { class: 'set-row' }, h('div', null, h('div', { class: 'name' }, T('Saves a player may create')),
+      h('div', { class: 'help' }, T('With the Discord sign-in, a player creates their own saves from the OpenOrbit client, linked to their account (0: only you create them, on the Saves page).'))),
+      h('div', { class: 'ctl' }, h('input', { class: 'input num', type: 'number', min: 0, max: 20, style: { width: '90px' }, value: cfg.remote_save_limit,
+        onchange: e => saveCfg({ remote_save_limit: Math.max(0, Math.min(20, +e.target.value || 0)) }) }))),
     h('div', { class: 'set-row' }, h('div', null, h('div', { class: 'name' }, T('Discord sign-in')),
       h('div', { class: 'help' }, T('Players sign in with Discord and only see the saves linked to them (Manage page). Create an application at discord.com/developers (OAuth2), add this redirect: {0}, and paste its client ID and secret here. Nothing about the players is stored but the Discord ID linked to a save.',
         cfg.remote_url ? cfg.remote_url.replace(/\/+$/, '') + '/auth/discord/callback' : T('(fill in the public address first)')))),

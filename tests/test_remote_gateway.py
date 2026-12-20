@@ -432,6 +432,31 @@ class DiscordSignIn(unittest.TestCase):
         self.assertTrue([n for n in os.listdir(self.trash) if n.startswith('alt_')])           # recoverable from the panel's trash
         self.assertEqual(self.req('/api/saves', token=tok)[1]['saves'], [])
 
+    def test_create_own_save(self):
+        """Fork 2026-12-20: a player creates a save from the client, linked to their account; a limit per account, unique pilot names."""
+        tok = self.sign_in('333333', 'New')
+        self.assertEqual(self.req('/api/info')[1]['create'], 1)
+        self.assertEqual(self.req('/api/save/create', {'pilot': 'ab', 'company': 1}, tok)[0], 400)            # names.py: 3-20 characters
+        self.assertEqual(self.req('/api/save/create', {'pilot': 'Rookie', 'company': 7}, tok)[0], 400)
+        with open(os.path.join(self.saves, 'mdluffy', 'profile.json')) as fh:
+            taken = json.load(fh)['pilot']['userName']
+        self.assertEqual(self.req('/api/save/create', {'pilot': taken.upper(), 'company': 1}, tok)[0], 409)    # another account's pilot
+        code, out = self.req('/api/save/create', {'pilot': 'Rookie', 'company': 2}, tok)
+        self.assertEqual(code, 200, out)
+        with open(os.path.join(self.saves, out['save'], 'slot.json')) as fh:
+            self.assertEqual(json.load(fh)['discord'], {'id': '333333', 'name': 'New'})
+        with open(os.path.join(self.saves, out['save'], 'profile.json')) as fh:
+            self.assertEqual(json.load(fh)['pilot']['userName'], 'Rookie')
+        self.assertEqual([s['id'] for s in self.req('/api/saves', token=tok)[1]['saves']], [out['save']])
+        code, out = self.req('/api/save/create', {'pilot': 'Second', 'company': 2}, tok)
+        self.assertEqual((code, out['args']), (409, [1]))                                                      # the limit
+        self.assertEqual(self.req('/api/save/create', {'pilot': 'Nobody', 'company': 1})[0], 401)
+        GW.CFG['save_limit'] = 0
+        try:
+            self.assertEqual(self.req('/api/save/create', {'pilot': 'Second', 'company': 2}, tok)[0], 403)
+        finally:
+            GW.CFG['save_limit'] = 1
+
     def test_tokens(self):
         import time
         acc = GW.ACC

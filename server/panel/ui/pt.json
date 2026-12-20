@@ -3879,5 +3879,7 @@
 "Sign in": "Entrar",
 "Wrong password.": "Palavra-passe incorreta.",
 "Dedicated server": "Servidor dedicado",
-"Start and stop the server; the save shown gives it its world and game settings.": "Inicie e pare o servidor; o save mostrado dá-lhe o mundo e as definições de jogo."
+"Start and stop the server; the save shown gives it its world and game settings.": "Inicie e pare o servidor; o save mostrado dá-lhe o mundo e as definições de jogo.",
+"Saves a player may create": "Saves que um jogador pode criar",
+"With the Discord sign-in, a player creates their own saves from the OpenOrbit client, linked to their account (0: only you create them, on the Saves page).": "Com o início de sessão Discord, um jogador cria os seus próprios saves no cliente OpenOrbit, ligados à sua conta (0: só você os cria, na página Saves)."
 }
