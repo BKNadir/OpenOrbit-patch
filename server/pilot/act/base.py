@@ -67,7 +67,7 @@ class Base:
                 notice=n.d.get('notice_distance', W.COMBAT['npc_notice_distance']) * SET.multiplier('npc_notice'),
                 fire_range=fire, range=max(fire, C.npc_range(cfg, n.tip)), speed=n.speed(),
                 dps=self.npc_dps(n, dmg), hp=n.hp, hp_max=n.d.get('hp', 1), shield=getattr(n, 'shield', 0), shield_max=n.d.get('shield', 0),
-                ok=self.attackable(n, now, ammo), forbidden=n.tip in forbid, static=n.speed() <= 0 and n.d.get('damage', 0) > 0,
+                ok=self.attackable(n, now, ammo), ally_ok=self.ally_attackable(n, now, ammo), forbidden=n.tip in forbid, static=n.speed() <= 0 and n.d.get('damage', 0) > 0,
                 damage=dmg,
                 allowed=hunted(n),
                 priority=n.tip in (cfg.get('priority') or ())))
@@ -181,6 +181,41 @@ class Base:
         w = self.w
         return (not self.immune(n, now, ammo) and w.own_tag(W.tag_owner(n, now))
                 and not (n.bot_target is not None and w.npcs.get(n.bot_target) is not None))
+
+    def ally_attackable(self, n, now, ammo):
+        """Fork (user report 2026-12-20: in Helper mode and when helping an ally the hero only followed): attackable() but the aliens an ally
+        fights (its tag, or a player bot of the group / clan it answers) count too. Only the help modes use it (snapshot ally_ok): hunting
+        keeps off the others' aliens."""
+        w = self.w
+        tag = W.tag_owner(n, now)
+        m = w.npcs.get(n.bot_target) if n.bot_target is not None else None
+        return (not self.immune(n, now, ammo) and (w.own_tag(tag) or self.ally_tag(tag)) and (m is None or self.ally_bot(m)))
+
+    def ally_bot(self, m):
+        """Fork (user report 2026-12-20: in Helper mode and when helping an ally the hero only followed): a player bot of the hero's group,
+        clan or an allied clan; the aliens it fights are the hero's to take too."""
+        b = getattr(m, 'bot', None)
+        if b is None:
+            return False
+        if self.w.is_group_member(b.uid):
+            return True
+        friendly = getattr(self, 'friendly_clan', None)
+        return bool(friendly and friendly(b.k.get('clan')))
+
+    def ally_tag(self, who):
+        """The tag owner is an ally (a player bot or pilot of the hero's clan or an allied clan): its alien may be fired at to help it."""
+        if who is None:
+            return False
+        friendly = getattr(self, 'friendly_clan', None)
+        if not friendly:
+            return False
+        w = self.w
+        if who[0] == 'b':
+            m = next((m for m in list(w.npcs.values()) if m.bot is not None and m.bot.uid == who[1]), None)
+            return m is not None and friendly(m.bot.k.get('clan'))
+        sh = getattr(w, 'shared', None)
+        o = next((o for o in (list(sh.members) if sh is not None else []) if o.hid == who[1]), None)
+        return o is not None and friendly(o.p.d['pilot'].get('clanId'))
 
     def immune(self, n, now, ammo):
         """Takes no damage from the ship's lasers now (World.hit_npc's rules): its own protection, a status effect, guarded by its summons

@@ -99,6 +99,35 @@ class Targets(unittest.TestCase):
 
 
 class Placing(unittest.TestCase):
+    def test_the_allys_own_alien_though_not_ours(self):
+        """User report 2026-12-20: in Helper mode the hero only followed. The alien the member fights is tagged by it, or fights the member
+        (a player bot): not ours to hunt (ok) but ours to help with (ally_ok, act/base.ally_attackable)."""
+        a = ally(1, target=7, firing=True)
+        p = pilot([a])
+        theirs = dict(npc(7, 1200, 1000), ok=False, ally_ok=True)
+        s = dict(hero=(900, 1000), R=650, npcs=[theirs, dict(npc(8, 1300, 1000), ok=False, ally_ok=False)])
+        self.assertEqual(HELP.pick(p, a, s, 0)[1]['id'], 7)
+        a['firing'] = False
+        self.assertEqual(HELP.pick(p, a, s, 0), (None, None))                     # someone else's alien: still not
+
+    def test_ally_attackable(self):
+        """The aliens of a player bot of the group or of an allied clan are the hero's to help with; another's are not."""
+        from pilot.act.base import Base
+        friend = NS(bot=NS(uid=50, k={'clan': 3}))
+        stranger = NS(bot=NS(uid=60, k={'clan': 9}))
+        w = NS(npcs={101: friend, 102: stranger}, is_group_member=lambda uid: False, own_tag=lambda t: t is None, shared=None)
+        act = NS(w=w, immune=lambda n, now, ammo: False, friendly_clan=lambda c: c == 3)
+        act.ally_bot = lambda m: Base.ally_bot(act, m)
+        act.ally_tag = lambda who: Base.ally_tag(act, who)
+        alien = lambda target, tag=None: NS(bot_target=target, tag=tag)
+        with unittest.mock.patch('world.tag_owner', lambda n, now: n.tag):
+            self.assertTrue(Base.ally_attackable(act, alien(101), 0, None))
+            self.assertFalse(Base.ally_attackable(act, alien(102), 0, None))
+            self.assertTrue(Base.ally_attackable(act, alien(None, ('b', 50)), 0, None))
+            self.assertFalse(Base.ally_attackable(act, alien(None, ('b', 60)), 0, None))
+            w.is_group_member = lambda uid: uid == 60
+            self.assertTrue(Base.ally_attackable(act, alien(102), 0, None))
+
     def test_stays_by_the_member(self):
         a = ally(1, x=1000, y=0)
         s = snap(hero=(0, 0))
