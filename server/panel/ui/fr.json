@@ -3882,5 +3882,9 @@
 "Start and stop the server; the save shown gives it its world and game settings.": "Démarrez et arrêtez le serveur ; la sauvegarde affichée lui donne son monde et ses réglages du jeu.",
 "Saves a player may create": "Sauvegardes qu'un joueur peut créer",
 "With the Discord sign-in, a player creates their own saves from the OpenOrbit client, linked to their account (0: only you create them, on the Saves page).": "Avec la connexion Discord, un joueur crée ses propres sauvegardes depuis le client OpenOrbit, liées à son compte (0 : vous seul les créez, sur la page Sauvegardes).",
-"On a dedicated server the server's own save stays active; the players' saves are played from the OpenOrbit client.": "Sur un serveur dédié, la sauvegarde du serveur reste active ; les sauvegardes des joueurs se jouent depuis le client OpenOrbit."
+"On a dedicated server the server's own save stays active; the players' saves are played from the OpenOrbit client.": "Sur un serveur dédié, la sauvegarde du serveur reste active ; les sauvegardes des joueurs se jouent depuis le client OpenOrbit.",
+"Auto Mode is not allowed for this save: ask the server's admin.": "Le mode automatique n'est pas autorisé pour cette sauvegarde : demandez à l'administrateur du serveur.",
+"This save’s player may turn on and set Auto Mode from the OpenOrbit client.": "Le joueur de cette sauvegarde peut activer et régler le mode automatique depuis le client OpenOrbit.",
+"Auto Mode allowed for {0}.": "Mode automatique autorisé pour {0}.",
+"Auto Mode no longer allowed for {0}.": "Mode automatique retiré pour {0}."
 }

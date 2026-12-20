@@ -3882,5 +3882,9 @@
 "Start and stop the server; the save shown gives it its world and game settings.": "Server starten und stoppen; der angezeigte Spielstand gibt ihm seine Welt und Spieleinstellungen.",
 "Saves a player may create": "Spielstände, die ein Spieler erstellen darf",
 "With the Discord sign-in, a player creates their own saves from the OpenOrbit client, linked to their account (0: only you create them, on the Saves page).": "Mit der Discord-Anmeldung erstellt ein Spieler seine eigenen Spielstände im OpenOrbit-Client, mit seinem Konto verknüpft (0: nur du erstellst sie, auf der Seite Spielstände).",
-"On a dedicated server the server's own save stays active; the players' saves are played from the OpenOrbit client.": "Auf einem dedizierten Server bleibt der eigene Spielstand des Servers aktiv; die Spielstände der Spieler werden im OpenOrbit-Client gespielt."
+"On a dedicated server the server's own save stays active; the players' saves are played from the OpenOrbit client.": "Auf einem dedizierten Server bleibt der eigene Spielstand des Servers aktiv; die Spielstände der Spieler werden im OpenOrbit-Client gespielt.",
+"Auto Mode is not allowed for this save: ask the server's admin.": "Der Automodus ist für diesen Spielstand nicht erlaubt: frag den Admin des Servers.",
+"This save’s player may turn on and set Auto Mode from the OpenOrbit client.": "Der Spieler dieses Spielstands darf den Automodus im OpenOrbit-Client einschalten und einstellen.",
+"Auto Mode allowed for {0}.": "Automodus für {0} erlaubt.",
+"Auto Mode no longer allowed for {0}.": "Automodus für {0} nicht mehr erlaubt."
 }

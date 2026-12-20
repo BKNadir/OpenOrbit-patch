@@ -27,6 +27,10 @@ async function renderManage() {
   const rows = d.saves.map(s => h('div', { class: 'set-row' },
     h('div', null, h('div', { class: 'name' }, s.name), h('div', { class: 'help' }, [s.pilot, s.level ? T('Level {0}', s.level) : null, s.company].filter(Boolean).join(' · '))),
     h('div', { class: 'ctl row', style: { gap: '8px' } },
+      // fork (user request 2026-12-20): the player may use Auto Mode from the OpenOrbit client (its menus: remote_gateway.pilot)
+      h('label', { class: 'row small', title: T('This save’s player may turn on and set Auto Mode from the OpenOrbit client.') },
+        h('span', { class: 'switch' }, h('input', { type: 'checkbox', checked: s.auto, onchange: e => act(async () => { await api('/api/manage/auto', { id: s.id, on: e.target.checked }); renderManage(); },
+          e.target.checked ? T('Auto Mode allowed for {0}.', s.name) : T('Auto Mode no longer allowed for {0}.', s.name)) }), h('span')), T('Auto Mode')),
       s.discord ? h('span', { class: 'pill', title: s.discord.id }, icon('user'), s.discord.name || s.discord.id) : h('span', { class: 'muted small' }, T('Not linked')),
       btn(s.discord ? T('Change') : T('Link'), () => chooser(s), 'sm', 'link'),
       s.discord ? btn(null, async () => { if (await confirmBox(T('Unlink'), T('{0} will no longer be offered to {1} in the OpenOrbit client.', s.name, s.discord.name || s.discord.id))) link(s, '', ''); }, 'sm ghost icon', 'x', { title: T('Unlink') }) : null)));

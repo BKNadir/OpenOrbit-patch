@@ -54,6 +54,14 @@ class Manage(unittest.TestCase):
         out = PN.manage_link({'id': 'luffy', 'discord': ''})
         self.assertIsNone(next(s for s in out['saves'] if s['id'] == 'luffy')['discord'])
 
+    def test_auto_mode_switch(self):
+        self.assertFalse(next(s for s in PN.api_manage()['saves'] if s['id'] == 'alt')['auto'])
+        out = PN.h_post('/api/manage/auto', {'id': 'alt', 'on': True})
+        self.assertTrue(next(s for s in out['saves'] if s['id'] == 'alt')['auto'])
+        self.assertTrue(self.store.meta('alt')['auto_mode'])
+        PN.h_post('/api/manage/auto', {'id': 'alt', 'on': False})
+        self.assertFalse(self.store.meta('alt')['auto_mode'])
+
     def test_discord_settings(self):
         self.cfg.update({'remote_access': True, 'remote_url': 'https://oo.example/', 'remote_discord_id': 'APP', 'remote_discord_secret': 'SEC'})
         out = PN.api_manage()

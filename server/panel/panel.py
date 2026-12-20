@@ -924,10 +924,12 @@ def api_manage():
     on = bool(CFG.get('remote_access') and url and CFG.get('remote_discord_id') and CFG.get('remote_discord_secret'))
     out = []
     for e in SAV.list():
-        if SAV.meta(e['id']).get('host'):             # the dedicated server's own save: never a player's
+        m = SAV.meta(e['id'])
+        if m.get('host'):                             # the dedicated server's own save: never a player's
             continue
-        d = SAV.meta(e['id']).get('discord') or {}
+        d = m.get('discord') or {}
         out.append({'id': e['id'], 'name': e['name'], 'pilot': e.get('pilot'), 'level': e.get('level'), 'company': e.get('company'),
+                    'auto': bool(m.get('auto_mode')),
                     'discord': {'id': str(d.get('id')), 'name': d.get('name') or ''} if d.get('id') else None})
     return {'saves': out, 'recent': gateway_recent(), 'discord': on, 'remote': bool(CFG.get('remote_access')),
             'callback': url + '/auth/discord/callback' if url else ''}
@@ -2263,6 +2265,9 @@ def h_post(path, b):
         return PP.post(path, b)
     if path == '/api/manage/link':                  # fork: link a save to a Discord account (empty: unlink)
         return manage_link(b)
+    if path == '/api/manage/auto':                  # fork: may this save's player use Auto Mode from the OpenOrbit client
+        SAV.set_meta(slot_arg(b), auto_mode=bool(b.get('on')))
+        return api_manage()
     if path.startswith('/api/bot/'):                # Bots (bots.py)
         return bot_post(path, b)
     if path.startswith('/api/world') or path == '/api/saves/world':      # World Editor (worlds.py)
