@@ -3869,5 +3869,15 @@
 "(fill in the public address first)": "(önce genel adresi doldurun)",
 "Client ID": "İstemci kimliği",
 "Client secret": "İstemci gizli anahtarı",
-"A Discord user ID is a number (Discord: Settings > Advanced > Developer mode, then right-click the user > Copy User ID).": "Discord kullanıcı kimliği bir sayıdır (Discord: Ayarlar > Gelişmiş > Geliştirici modu, sonra kullanıcıya sağ tıklayın > Kullanıcı kimliğini kopyala)."
+"A Discord user ID is a number (Discord: Settings > Advanced > Developer mode, then right-click the user > Copy User ID).": "Discord kullanıcı kimliği bir sayıdır (Discord: Ayarlar > Gelişmiş > Geliştirici modu, sonra kullanıcıya sağ tıklayın > Kullanıcı kimliğini kopyala).",
+"Players join this server with the OpenOrbit client: address, Discord sign-in, password.": "Oyuncular bu sunucuya OpenOrbit istemcisiyle katılır: adres, Discord ile giriş, parola.",
+"SERVER ONLINE": "SUNUCU ÇEVRİMİÇİ",
+"START THE SERVER": "SUNUCUYU BAŞLAT",
+"The players in game are disconnected; their progress is saved.": "Oyundaki oyuncuların bağlantısı kesilir; ilerlemeleri kaydedilir.",
+"This save gives the server its world and game settings; it is not played remotely. The players join with the OpenOrbit client.": "Bu kayıt sunucuya dünyasını ve oyun ayarlarını verir; uzaktan oynanmaz. Oyuncular OpenOrbit istemcisiyle katılır.",
+"OpenOrbit server panel": "OpenOrbit sunucu paneli",
+"Sign in": "Giriş yap",
+"Wrong password.": "Yanlış parola.",
+"Dedicated server": "Adanmış sunucu",
+"Start and stop the server; the save shown gives it its world and game settings.": "Sunucuyu başlatın ve durdurun; gösterilen kayıt ona dünyasını ve oyun ayarlarını verir."
 }

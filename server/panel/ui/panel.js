@@ -14,6 +14,16 @@ const I18N = { lang: 'tr', dict: {}, list: [{ code: 'tr', name: 'Türkçe', loca
 // fork (user request 2026-12-20): the remote mode, the OpenOrbit client's in-game menus: this page served by the server's remote gateway
 // (remote_gateway.py /menus/), through the client (its requests carry the joined save); only Shop, Hangar, Skylab, Auction
 const REMOTE = !!document.querySelector('meta[name="remote-menus"]');
+// fork (user request 2026-12-20, branch server-only): a dedicated server (panel.py --server-only): no game client on this computer
+let SERVER = false;
+function serverMode() {
+  SERVER = true;
+  for (let i = PAGES.length - 1; i >= 0; i--)                 // the pages about this computer's game and player
+    if (PAGES[i].game || ['friend', 'pilot'].includes(PAGES[i].id)) PAGES.splice(i, 1);
+  Object.assign(PAGES.find(p => p.id === 'play'), { name: N('Dedicated server'), ic: 'server', sub: N('Start and stop the server; the save shown gives it its world and game settings.') });
+  const c = PAGES.find(p => p.id === 'client');
+  Object.assign(c, { name: N('Remote access'), ic: 'globe', sub: N('Players join this server with the OpenOrbit client: address, Discord sign-in, password.') });
+}
 function T(s, ...a) {
   let r = I18N.dict[s] ?? s;
   if (a.length) r = r.replace(/\{(\d+)\}/g, (m, i) => a[+i] == null ? '' : String(a[+i]));
@@ -30,7 +40,7 @@ async function setLang(lang) {
 // the first of the browser's languages that the panel has (pt-BR -> pt); otherwise English
 const guessLang = () => (navigator.languages || [navigator.language || '']).map(x => x.toLowerCase().split('-')[0]).find(langOf) || 'en';
 function applyStatic() {
-  const sub = $('#brand-sub'); if (sub) sub.textContent = T('Local Server Panel');
+  const sub = $('#brand-sub'); if (sub) sub.textContent = SERVER ? T('Dedicated server') : T('Local Server Panel');
   const side = $('#side-status'); if (side) side.dataset.label = T('Status');        // the box's heading (panel.css .side-status::before)
   // support link at the very bottom of the sidebar (Buy Me a Coffee; opens in the default browser: /api/donate)
   const coffee = $('#coffee');
@@ -166,6 +176,7 @@ async function api(path, body) {
   try { r = await fetch(path, opt); } catch (e) { throw Object.assign(new Error(T("Can't reach the panel: it may have closed.")), { offline: true }); }
   const d = await r.json().catch(() => ({}));
   if (r.status === 403 && d.error && d.error !== 'host' && !api.reloading) { api.reloading = true; location.reload(); }   // the panel restarted
+  if (r.status === 401 && d.error === 'login' && !REMOTE) location.href = '/login';         // the panel's password: signed out (restart)
   if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
   return d;
 }
@@ -302,7 +313,7 @@ function renderChrome() {
   const d = S.state, st = srvState(d);
   const side = $('#side-status');
   side.replaceChildren(
-    ...[[T('Web server'), st.web], [T('Game server'), st.game], [T('Client'), st.client]].map(([n, v]) =>
+    ...[[T('Web server'), st.web], [T('Game server'), st.game], SERVER ? null : [T('Client'), st.client]].filter(Boolean).map(([n, v]) =>
       h('div', { class: 'row' }, h('span', null, n), h('span', { class: 'row', style: { gap: '6px' } }, dot(stCls(v)), stText(v)))),
     h('div', { class: 'give' }, S.offline ? T('No connection to the panel') : 'Panel ' + (d?.panel?.version || '')));
   const tr = $('#top-right');
@@ -397,6 +408,14 @@ function renderPlayBody() {
     const prep = o.steps.length && o.steps[o.steps.length - 1].progress;      // BepInEx's first-start preparation (client_patch.warm_up)
     main = h('button', { class: 'play-btn busy' + (prep ? ' prep' : ''), disabled: true, style: prep ? { '--p': prep.percent + '%' } : null },
       prep ? null : h('span', { class: 'spin', style: { borderTopColor: '#021120' } }), prep || o.images ? T('PREPARING') : T('STARTING'));
+  } else if (SERVER) {                                    // a dedicated server: PLAY starts and stops the servers (players come from the client)
+    const launch = ev => { const b = ev.currentTarget; b.disabled = true; act(() => api('/api/play', { server_only: true })).then(() => { b.disabled = false; }); };
+    main = srv ? h('button', { class: 'play-btn running', disabled: true }, icon('check'), T('SERVER ONLINE'))
+      : h('button', { class: 'play-btn', disabled: !a, onclick: launch }, icon('play'), T('START THE SERVER'));
+    if (srv) sub.push(btn(T('Stop the server'), async () => {
+      if (await confirmBox(T('Stop the server?'), T('The players in game are disconnected; their progress is saved.'), { ok: T('Stop'), danger: true }))
+        act(() => api('/api/server/stop', {}), T('Servers stopped.'));
+    }, 'ghost sm', 'stop'));
   } else if (running) {
     main = h('button', { class: 'play-btn running', disabled: true }, icon('check'), T('GAME RUNNING'));
     sub.push(btn(T('Close the game'), async () => {
@@ -410,7 +429,8 @@ function renderPlayBody() {
     else sub.push(btn(T('Start the server only'), ev => launch(ev, { server_only: true }), 'ghost sm', 'server', { disabled: !a }));
   }
   const playCol = h('div', { class: 'play-col' }, main, h('div', { class: 'play-sub' }, sub),
-    a ? h('div', { class: 'small muted' }, running ? (S.panelCfg?.when_client_closes === 'on' || d.multi?.clients?.length ? T('Have a good flight! The servers stay on when you close the game.')
+    a && SERVER ? h('div', { class: 'small muted' }, T('This save gives the server its world and game settings; it is not played remotely. The players join with the OpenOrbit client.'))
+    : a ? h('div', { class: 'small muted' }, running ? (S.panelCfg?.when_client_closes === 'on' || d.multi?.clients?.length ? T('Have a good flight! The servers stay on when you close the game.')
       : T('Have a good flight! The servers stop when you close the game.')) : srv ? T('Server running: PLAY opens the client.') : T('The servers and the client start together.')) : null);
   const hero = h('div', { class: 'hero' }, left, playCol);
 
@@ -448,12 +468,12 @@ function renderPlayBody() {
       btn(T('Calendar'), () => go('calendar'), 'ghost sm', 'agenda')));
   const srvCard = h('div', { class: 'card' }, h('h2', null, icon('server'), T('Server')),
     h('div', { class: 'check-list' }, [[T('Web login (8090, 80)'), st.web, d.processes.servers.web.duration_sec],
-      [T('Game server (8081)'), st.game, d.processes.servers.game.duration_sec], [T('Client'), st.client, d.processes.client.duration_sec]].map(([n, v, t]) =>
+      [T('Game server (8081)'), st.game, d.processes.servers.game.duration_sec], SERVER ? null : [T('Client'), st.client, d.processes.client.duration_sec]].filter(Boolean).map(([n, v, t]) =>
       h('div', null, dot(stCls(v)), h('span', null, n), h('span', { class: 'muted small', style: { marginLeft: 'auto' } },
         stText(v) + (v === 'on' && t != null ? ' · ' + fmtDur(t) : ''))))),
     h('div', { class: 'row' }, btn(T('Server and logs'), () => go('server'), 'sm', 'server')));
 
-  root.replaceChildren(...[...warns, hero, steps, readyCard(d), early, multiCard(d), srv || S.live?.exists ? liveCard() : null,
+  root.replaceChildren(...[...warns, hero, steps, readyCard(d), early, SERVER ? null : multiCard(d), !SERVER && (srv || S.live?.exists) ? liveCard() : null,
     h('div', { class: 'grid g3' }, setCard, evCard, srvCard)].filter(Boolean));
 }
 
@@ -527,7 +547,7 @@ function multiCard(d) {
 // character editor, the in-game pages and the World Editor; "Prepare the game images" makes them without playing (panel.prepare_images)
 function readyCard(d) {
   const r = d.readiness;
-  if (!r || (r.client && r.plugin && r.images && r.models)) return null;
+  if (SERVER || !r || (r.client && r.plugin && r.images && r.models)) return null;
   const game = srvState(d).client === 'on', busy = d.play.running;
   const item = (ok, label) => h('span', { class: 'ready-item ' + (ok ? 'ok' : 'miss') }, icon(ok ? 'check' : 'x'), label);
   return h('div', { class: 'card ready-card' }, h('div', { class: 'row between wrap' },
@@ -1813,6 +1833,7 @@ async function renderClient(data) {
       h('div', { class: 'ctl stack', style: { gap: '6px' } },
         h('input', { class: 'input mono', style: { width: '260px' }, placeholder: T('Client ID'), value: cfg.remote_discord_id, onchange: e => saveCfg({ remote_discord_id: e.target.value.trim() }) }),
         h('input', { class: 'input mono', type: 'password', style: { width: '260px' }, placeholder: T('Client secret'), value: cfg.remote_discord_secret, onchange: e => saveCfg({ remote_discord_secret: e.target.value.trim() }) }))));
+  if (SERVER) return $('#content').replaceChildren(h('div', { class: 'stack' }, remoteCfg));     // a dedicated server: no game client here
   $('#content').replaceChildren(h('div', { class: 'stack' }, h('div', { class: 'grid g2' }, folderCard, dispCard),
     r.runner ? runnerCard(r.runner, cfg, saveCfg) : null, multiCfg, remoteCfg, warn));
   S.sig = S.sig || {}; S.proto = null; S.protoClient = c;
@@ -1860,15 +1881,15 @@ async function renderServer() {
   const saveCfg = vals => act(() => api('/api/panel_settings', { values: vals }), T('Saved.')).then(() => renderServer());
   const seg = (key, opts) => h('div', { class: 'seg' }, opts.map(([k, t]) => h('button', { class: cfg[key] === k ? 'on info' : '', onclick: () => saveCfg({ [key]: k }) }, t)));
   const behav = h('div', { class: 'card compact' }, h('h2', null, icon('sliders'), T('Behavior')),
-    h('div', { class: 'set-row' }, h('div', null, h('div', { class: 'name' }, T('When the client closes')), h('div', { class: 'help' }, T('What should happen to the servers the panel started when you quit the game?'))),
+    SERVER ? null : h('div', { class: 'set-row' }, h('div', null, h('div', { class: 'name' }, T('When the client closes')), h('div', { class: 'help' }, T('What should happen to the servers the panel started when you quit the game?'))),
       h('div', { class: 'ctl' }, seg('when_client_closes', [['close', T('Stop the servers')], ['on', T('Keep running')]]))),
-    h('div', { class: 'set-row' }, h('div', null, h('div', { class: 'name' }, T('When the panel window closes')), h('div', { class: 'help' }, T('If a game is running it waits, then the panel and servers close; or everything closes right away.'))),
+    SERVER ? null : h('div', { class: 'set-row' }, h('div', null, h('div', { class: 'name' }, T('When the panel window closes')), h('div', { class: 'help' }, T('If a game is running it waits, then the panel and servers close; or everything closes right away.'))),
       h('div', { class: 'ctl' }, seg('when_window_closes', [['wait', T('Close when the game ends')], ['close', T('Close right away')]]))),
     h('div', { class: 'set-row' }, h('div', null, h('div', { class: 'name' }, T('Rotate logs')), h('div', { class: 'help' }, T("Logs over 5 MB are kept as .1, .2, .3 at startup."))),
       h('div', { class: 'ctl' }, h('label', { class: 'switch' }, h('input', { type: 'checkbox', checked: cfg.rotate_logs, onchange: e => saveCfg({ rotate_logs: e.target.checked }) }), h('span')))),
-    h('div', { class: 'set-row' }, h('div', null, h('div', { class: 'name' }, T('Log in automatically')), h('div', { class: 'help' }, T('The client presses START by itself when it opens, for every save.'))),
+    SERVER ? null : h('div', { class: 'set-row' }, h('div', null, h('div', { class: 'name' }, T('Log in automatically')), h('div', { class: 'help' }, T('The client presses START by itself when it opens, for every save.'))),
       h('div', { class: 'ctl' }, h('label', { class: 'switch' }, h('input', { type: 'checkbox', checked: !!cfg.auto_login, onchange: e => saveCfg({ auto_login: e.target.checked }) }), h('span')))),
-    h('div', { class: 'set-row' }, h('div', null, h('div', { class: 'name' }, T('Open the client again after a crash')), h('div', { class: 'help' }, T('The 32-bit client can run out of memory after long sessions; it opens again by itself and the servers keep running.'))),
+    SERVER ? null : h('div', { class: 'set-row' }, h('div', null, h('div', { class: 'name' }, T('Open the client again after a crash')), h('div', { class: 'help' }, T('The 32-bit client can run out of memory after long sessions; it opens again by itself and the servers keep running.'))),
       h('div', { class: 'ctl' }, h('label', { class: 'switch' }, h('input', { type: 'checkbox', checked: cfg.relaunch_after_crash !== false, onchange: e => saveCfg({ relaunch_after_crash: e.target.checked }) }), h('span')))));
   const ports = h('div', { class: 'card' }, h('h2', null, icon('link'), T('Ports')),
     h('p', { class: 'desc' }, T("If the server won't start, another process (a server left over from a previous session or another program) may be holding the ports.")),
@@ -1904,7 +1925,7 @@ function renderServerCards() {
     ports ? h('div', { class: 'ports' }, Object.entries(ports).map(([p, on]) => badge(on ? T('{0} listening', p) : T('{0} closed', p), on ? 'ok' : ''))) : h('div', { style: { height: '12px' } }),
     extra, h('div', { class: 'actions' }, actions));
   const w = s.servers.web, o = s.servers.game, srvOn = w.state === 'on' || o.state === 'on';
-  box.replaceChildren(
+  box.replaceChildren(...[
     card(T('Web server'), 'link', w, w.ports, h('div', { class: 'small muted' }, T("The client's web login, map list and language selection.")), [btn(T('Log'), () => showLog('http.log'), 'sm'), btn(T('Console'), () => showLog('web_console.log'), 'ghost sm')]),
     card(T('Game server'), 'server', o, o.ports, h('div', { class: 'small muted' }, s.record ? T('Save: {0}', s.record) + (s.control_channel ? ' · ' + T('control channel open (8099)') : '') : T('Game world, saving, chat (7771).')),
       [srvOn ? btn(T('Stop'), () => act(() => api('/api/server/stop', {}), T('Stopped.')), 'danger sm', 'stop', { disabled: cl || busy, title: cl ? T('Close the game first') : '' })
@@ -1912,10 +1933,10 @@ function renderServerCards() {
       // icon only: so the four buttons fit the card width and "Console" does not drop to the bottom on its own
       btn(null, () => act(() => api('/api/server/restart', {}), T('Restarted.')), 'sm icon', 'refresh', { disabled: busy || !srvOn, title: T('Restart') + ' — ' + T('If the game is running, the client must reconnect') }),
       btn(T('Log'), () => showLog('gs.log'), 'ghost sm'), btn(T('Console'), () => showLog('game_console.log'), 'ghost sm')]),
-    card(T('Client'), 'monitor', s.client, null, h('div', { class: 'small muted' }, s.client.last ? T('Last closed {0} · ran for {1}', s.client.last.time, fmtDur(s.client.last.duration_sec)) : T('The original Unity client.')),
+    SERVER ? null : card(T('Client'), 'monitor', s.client, null, h('div', { class: 'small muted' }, s.client.last ? T('Last closed {0} · ran for {1}', s.client.last.time, fmtDur(s.client.last.duration_sec)) : T('The original Unity client.')),
       [cl ? btn(T('Close'), async () => { if (await confirmBox(T('Close the client?'), T('The game window will be closed.'), { ok: T('Close'), danger: true })) act(() => api('/api/client/close', {})); }, 'danger sm', 'power')
         : btn(T('Play'), () => { go('play'); act(() => api('/api/play', {})); }, 'orange sm', 'play', { disabled: busy }),
-      btn(T('Log'), () => showLog('client.log'), 'ghost sm')]));
+      btn(T('Log'), () => showLog('client.log'), 'ghost sm')])].filter(Boolean));
 }
 
 async function checkPorts() {
@@ -3067,6 +3088,7 @@ async function boot() {
   let cfg = null;
   try { cfg = await api('/api/panel_settings'); } catch (e) { /* panel closed: poll reports */ }
   S.panelCfg = cfg;
+  if (cfg && cfg.server_only) serverMode();
   try { I18N.list = (await api('/api/languages')).languages; } catch (e) { /* old list: Turkish, English */ }
   await setLang((cfg && cfg.lang) || guessLang());
   applyStatic();
@@ -3074,6 +3096,6 @@ async function boot() {
   loadGameImages();                                       // the game's images: icons of the in-game menus
   go(location.hash.slice(1) || 'play', false);
   poll();
-  if (cfg && (!cfg.lang || !cfg.setup_done)) openWizard(cfg.lang ? 1 : 0);
+  if (cfg && !SERVER && (!cfg.lang || !cfg.setup_done)) openWizard(cfg.lang ? 1 : 0);
 }
 document.addEventListener('DOMContentLoaded', boot);      // after the later scripts (world_editor.js) have loaded

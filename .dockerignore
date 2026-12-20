@@ -1,0 +1,15 @@
+.git
+.github
+.claude
+.pytest_cache
+**/__pycache__
+server/save
+server/logs
+server/cdn/do_img
+server/data/protocols
+server/data/protokol
+DarkOrbit_Version*
+client_downloading
+tests
+tools
+docs

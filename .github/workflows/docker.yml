@@ -1,0 +1,30 @@
+# The dedicated server's image (fork, branch server-only; Dockerfile): ghcr.io/<owner>/openorbit-server, on every push to server-only.
+# The package is private at first: make it public on GitHub (Packages > openorbit-server > Package settings) or log Unraid in to ghcr.io.
+name: Docker image
+on:
+  push:
+    branches: [server-only]
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: write
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: name
+        run: echo "image=ghcr.io/$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')/openorbit-server" >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ steps.name.outputs.image }}:latest
+            ${{ steps.name.outputs.image }}:${{ github.sha }}

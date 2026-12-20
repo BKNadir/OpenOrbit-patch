@@ -69,6 +69,14 @@ BROWSER_PROFILE = os.path.join(os.environ.get('LOCALAPPDATA') or PTH.SAVE, 'Dark
 LOGS = ('gs.log', 'http.log', 'client.log', 'memory.log', 'game_console.log', 'web_console.log', 'panel.log', 'errors.log', 'unknown.log') + (
     () if os.name == 'nt' else ('wine.log',))      # Linux and macOS: output of Wine / Proton (processes.open_client)
 EXTRA_LOG = re.compile(r'client_[a-z0-9_]{1,40}\.log')          # logs of the multi-client's extra clients (multi_client.py)
+# fork (user request 2026-12-20, branch server-only): a dedicated server, e.g. in Docker on Unraid. --server-only (or OO_SERVER_ONLY=1):
+# no game client on this computer (no download, BepInEx, game window, update, shortcut, Discord activity), PLAY starts the servers only and
+# they start with the panel; the players come through Remote access (the OpenOrbit client). --host=0.0.0.0 (or OO_PANEL_HOST) opens the
+# panel to the network: then a password is required (OO_PANEL_PASSWORD), asked on a sign-in page (panel_login.html).
+SERVER_ONLY = '--server-only' in sys.argv or os.environ.get('OO_SERVER_ONLY') == '1'
+HOST = next((a.split('=', 1)[1] for a in sys.argv if a.startswith('--host=')), os.environ.get('OO_PANEL_HOST') or '127.0.0.1')
+PASSWORD = os.environ.get('OO_PANEL_PASSWORD') or ''
+LOGINS = set()                     # the browsers signed in with the password (cookie oo_panel; until the panel restarts)
 HEARTBEAT_SEC = 180                      # if the browser window cannot be watched: if this many requests do not arrive the window is considered closed (monotonic:
                                     # time spent asleep on macOS and Linux is not counted)
 HANDOVER_SEC = 10                       # if the browser process exits before this, it handed the window over to a running process (watch_window)
@@ -825,6 +833,8 @@ def warnings(folder=False, table=False):
                     if auto else _('New version available (%s): you can install it on the Panel page.', u['last']['version'][:7]), 'page': 'panel'})
     elif u['state'] == 'installed':
         out.append({'type': 'warning', 'text': _('Update installed: the panel restarts when the game and servers are closed.'), 'page': 'panel'})
+    if SERVER_ONLY:                                   # no game client here: its folder, version, Wine are not this computer's business
+        out = [w for w in out if w.get('page') != 'client']
     alive = MANAGER.servers_alive()
     table = PR.listeners() if table is False else table
     foreign = [p for name, ports in PR.PORTS.items() for p in ports if not alive.get(name) and PR.listening(p, table)]
@@ -1027,6 +1037,7 @@ def _step(text, state='running'):
 
 def launch(server_only=False, friend=False):
     o = STATE['play']
+    server_only = server_only or SERVER_ONLY
     try:
         _step(_('Checking'))
         if FRD.active():
@@ -1322,7 +1333,8 @@ def ticker():
     while not STATE['closing']:
         time.sleep(5)
         try:
-            update_tick(time.time())
+            if not SERVER_ONLY:                        # a dedicated server is updated with its image (Docker), not by the panel
+                update_tick(time.time())
             iv = CFG.get('backup_interval_min')
             if MANAGER.client_alive() and MANAGER.slot and iv and time.time() - STATE['last_backup'] >= iv * 60:
                 SAV.backup(MANAGER.slot, 'auto', _('During the game'))
@@ -1334,7 +1346,7 @@ def ticker():
                 if CFG.get('when_window_closes') == 'close':
                     MANAGER.stop_client()
                     MULTI.close_all(wait=8)
-            if STATE['window_closed'] and not MANAGER.client_alive() and not MULTI.live() and not STATE['play']['running']:
+            if STATE['window_closed'] and not SERVER_ONLY and not MANAGER.client_alive() and not MULTI.live() and not STATE['play']['running']:
                 shutdown()
         except Exception:
             log('timer error: %s' % traceback.format_exc())
@@ -2176,7 +2188,7 @@ def h_get(path, q):
     if path == '/api/client':
         return api_client()
     if path == '/api/panel_settings':
-        return CFG.all()
+        return dict(CFG.all(), server_only=SERVER_ONLY)
     if path == '/api/discord_rp':                   # Discord Rich Presence: the connection and the activity to show on the profile (preview)
         return {'state': RP.state, 'error': RP.error, 'event': RP.preview(), 'settings': CFG.all()}
     if path == '/api/languages':
@@ -2698,8 +2710,39 @@ class Handler(BaseHTTPRequestHandler):
             pass
 
     def _host_ok(self):
+        if PASSWORD:                                  # a panel open to the network: the password's sign-in instead (any address may reach it)
+            return self._signed_in()
         host = (self.headers.get('Host') or '').split(':')[0]
         return host in ('127.0.0.1', 'localhost')
+
+    def _signed_in(self):
+        from http.cookies import SimpleCookie
+        try:
+            c = SimpleCookie(self.headers.get('Cookie') or '').get('oo_panel')
+        except Exception:                             # noqa: BLE001 - a malformed cookie header: not signed in
+            return False
+        return bool(c) and any(secrets.compare_digest(c.value, t) for t in list(LOGINS))
+
+    def _login_page(self, code=200, error=''):
+        import html
+        page = LOGIN_PAGE % {'lang': html.escape(CFG.get('lang') or 'en'),
+                             'title': html.escape(_('OpenOrbit server panel')), 'password': html.escape(_('Password')),
+                             'sign_in': html.escape(_('Sign in')), 'error': html.escape(error)}
+        return self._send(code, page.encode('utf8'), 'text/html; charset=utf-8',
+                          {'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; form-action 'self'"})
+
+    def _login(self, raw):
+        """POST /login (form: password) -> the cookie and the panel, or the page again after a pause."""
+        pw = (parse_qs(raw.decode('utf8', 'replace')).get('password') or [''])[0]
+        if not PASSWORD or not secrets.compare_digest(pw.encode('utf8'), PASSWORD.encode('utf8')):
+            time.sleep(1.5)                           # slows down guessing
+            log('panel: wrong password from %s' % self.client_address[0])
+            return self._login_page(403, _('Wrong password.'))
+        t = secrets.token_urlsafe(32)
+        LOGINS.add(t)
+        secure = '; Secure' if (self.headers.get('X-Forwarded-Proto') or '') == 'https' else ''
+        log('panel: signed in from %s' % self.client_address[0])
+        return self._send(303, b'', 'text/plain', {'Location': '/', 'Set-Cookie': 'oo_panel=%s; HttpOnly; SameSite=Strict; Path=/%s' % (t, secure)})
 
     def _api(self, fn, arg):
         if self.headers.get('X-Panel-Token') != TOKEN:
@@ -2714,9 +2757,13 @@ class Handler(BaseHTTPRequestHandler):
         return self._send(200, out)
 
     def do_GET(self):
+        u = urlparse(self.path)
+        if PASSWORD and u.path in ('/login', '/icon.png'):
+            return self._login_page() if u.path == '/login' else self._send(200, open(os.path.join(UI_DIR, 'icon.png'), 'rb').read(), 'image/png')
+        if PASSWORD and not self._signed_in():
+            return self._send(401, {'error': 'login'}) if u.path.startswith('/api/') else self._send(303, b'', 'text/plain', {'Location': '/login'})
         if not self._host_ok():
             return self._send(403, {'error': 'host'})
-        u = urlparse(self.path)
         if u.path == '/api/ping':
             return self._send(200, {'panel': 'darkorbit', 'version': VERSION, 'pid': os.getpid()})
         if u.path.startswith('/api/'):
@@ -2752,7 +2799,10 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         origin = self.headers.get('Origin')         # a browser sends it on every POST: another site's page may not use the token-free routes either
         n = int(self.headers.get('Content-Length') or 0)
-        if not self._host_ok() or (origin and origin != 'http://' + self.headers.get('Host')):
+        hosts = ('http://' + str(self.headers.get('Host')),) + (('https://' + str(self.headers.get('Host')),) if PASSWORD else ())   # behind HTTPS
+        if PASSWORD and urlparse(self.path).path == '/login' and (not origin or origin in hosts):
+            return self._login(self.rfile.read(max(0, min(n, 4096))))
+        if not self._host_ok() or (origin and origin not in hosts):
             self.rfile.read(max(0, min(n, 1 << 16)))         # closing with the body unread resets the connection on Windows: the 403 could get lost
             return self._send(403, {'error': 'host'})
         u = urlparse(self.path)
@@ -2771,6 +2821,18 @@ class Handler(BaseHTTPRequestHandler):
         return self._api(h_post, body if isinstance(body, dict) else {})
 
 
+LOGIN_PAGE = '''<!doctype html><html lang="%(lang)s"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>%(title)s</title><link rel="icon" href="/icon.png"></head>
+<body style="margin:0;background:#070b14;color:#e6ebf5;font:15px system-ui,sans-serif;display:grid;place-items:center;min-height:100vh">
+<form method="post" action="/login" style="background:#0e1525;border:1px solid #1f2b44;border-radius:12px;padding:28px;width:300px;display:grid;gap:14px">
+<div style="display:flex;gap:12px;align-items:center"><img src="/icon.png" width="40" height="40" alt=""><b style="font-size:17px">%(title)s</b></div>
+<input type="password" name="password" placeholder="%(password)s" autofocus required
+ style="padding:10px;border-radius:8px;border:1px solid #2a3a5c;background:#070b14;color:inherit;font:inherit">
+<div style="color:#ff6b6b;min-height:1em">%(error)s</div>
+<button style="padding:10px;border:0;border-radius:8px;background:#2fb7e8;color:#021120;font-weight:600;font:inherit;cursor:pointer">%(sign_in)s</button>
+</form></body></html>'''
+
+
 class Server(ThreadingHTTPServer):
     # HTTPServer enables SO_REUSEADDR; on Windows this lets a second process bind to the listening port too: the second launch opened a
     # second panel on the same port without seeing the open panel (live round 2). While closed it cannot bind, and has the open panel's
@@ -2786,6 +2848,11 @@ class Server(ThreadingHTTPServer):
 def main():
     global PORT
     PORT = next((int(a.split('=', 1)[1]) for a in sys.argv if a.startswith('--port=') and a.split('=', 1)[1].isdigit()), PORT)
+    if HOST not in ('127.0.0.1', 'localhost', '::1') and not PASSWORD:
+        log('panel: --host=%s opens the panel to the network: set a password (OO_PANEL_PASSWORD) first' % HOST)
+        sys.exit('OpenOrbit panel: --host=%s needs a password: set OO_PANEL_PASSWORD.' % HOST)
+    if SERVER_ONLY:
+        return main_server()
     srv = None
     if STATE['updated']:                          # after an update: wait until the old process releases the port
         for _k in range(75):
@@ -2829,6 +2896,33 @@ def main():
         proc = open_window('http://127.0.0.1:%d/' % PORT)
         if proc:
             threading.Thread(target=watch_window, args=(proc,), daemon=True).start()
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        shutdown()
+
+
+def main_server():
+    """The dedicated server (SERVER_ONLY): the panel on HOST:PORT, the servers started with the active save, nothing of the game client."""
+    srv = Server((HOST, PORT), Handler)
+    srv.daemon_threads = True
+    STATE['srv'] = srv
+    log('panel opened (dedicated server): http://%s:%d/ (python %s)' % (HOST, PORT, sys.version.split()[0]))
+    try_migrate()
+    if not CFG.get('setup_done'):                   # no wizard: it is about the game client and the first pilot on this computer
+        CFG.update({'setup_done': True, 'remote_access': True})     # the players come through Remote access
+    if not CFG.get('lang'):                          # the wizard's first question: the language (OO_LANG, e.g. fr; else English)
+        CFG.update({'lang': os.environ.get('OO_LANG') if os.environ.get('OO_LANG') in D.LANGUAGES else 'en'})
+    if not CFG.get('active_save') and SAV.slots():
+        CFG.update({'active_save': SAV.slots()[0]})
+    threading.Thread(target=ticker, daemon=True).start()
+    import signal
+    signal.signal(signal.SIGTERM, lambda *a: threading.Thread(target=shutdown).start())   # docker stop: the servers save and close
+    if SAV.active() and not migration_error():
+        try:
+            start_launch(True)
+        except Error as e:
+            log('the servers could not start: %s' % e)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

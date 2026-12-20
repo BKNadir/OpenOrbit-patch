@@ -3869,5 +3869,15 @@
 "(fill in the public address first)": "(rellena primero la dirección pública)",
 "Client ID": "ID de cliente",
 "Client secret": "Secreto de cliente",
-"A Discord user ID is a number (Discord: Settings > Advanced > Developer mode, then right-click the user > Copy User ID).": "Un ID de usuario de Discord es un número (Discord: Ajustes > Avanzado > Modo desarrollador, luego clic derecho en el usuario > Copiar ID de usuario)."
+"A Discord user ID is a number (Discord: Settings > Advanced > Developer mode, then right-click the user > Copy User ID).": "Un ID de usuario de Discord es un número (Discord: Ajustes > Avanzado > Modo desarrollador, luego clic derecho en el usuario > Copiar ID de usuario).",
+"Players join this server with the OpenOrbit client: address, Discord sign-in, password.": "Los jugadores se unen a este servidor con el cliente OpenOrbit: dirección, inicio de sesión con Discord, contraseña.",
+"SERVER ONLINE": "SERVIDOR EN LÍNEA",
+"START THE SERVER": "INICIAR EL SERVIDOR",
+"The players in game are disconnected; their progress is saved.": "Los jugadores en partida se desconectan; su progreso se guarda.",
+"This save gives the server its world and game settings; it is not played remotely. The players join with the OpenOrbit client.": "Esta partida da al servidor su mundo y sus ajustes de juego; no se juega a distancia. Los jugadores se unen con el cliente OpenOrbit.",
+"OpenOrbit server panel": "Panel del servidor OpenOrbit",
+"Sign in": "Iniciar sesión",
+"Wrong password.": "Contraseña incorrecta.",
+"Dedicated server": "Servidor dedicado",
+"Start and stop the server; the save shown gives it its world and game settings.": "Inicia y detén el servidor; la partida mostrada le da su mundo y sus ajustes de juego."
 }

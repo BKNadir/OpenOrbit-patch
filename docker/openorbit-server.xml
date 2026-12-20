@@ -1,0 +1,22 @@
+<?xml version="1.0"?>
+<!-- Unraid template (fork, branch server-only): copy to /boot/config/plugins/dockerMan/templates-user/my-openorbit-server.xml,
+     then Docker > Add Container > Template: openorbit-server. See docs/serveur-dedie.md. -->
+<Container version="2">
+  <Name>openorbit</Name>
+  <Repository>ghcr.io/bknadir/openorbit-server:latest</Repository>
+  <Registry>https://github.com/BKNadir/openorbit-patch/pkgs/container/openorbit-server</Registry>
+  <Network>proxynet</Network>
+  <Shell>bash</Shell>
+  <Privileged>false</Privileged>
+  <Project>https://github.com/BKNadir/openorbit-patch/tree/server-only</Project>
+  <Overview>OpenOrbit en serveur dédié : le panneau (sans client du jeu), le serveur de jeu et la passerelle des joueurs (client OpenOrbit, connexion Discord).</Overview>
+  <Category>GameServers:</Category>
+  <WebUI>http://[IP]:[PORT:8077]/</WebUI>
+  <Icon>https://raw.githubusercontent.com/BKNadir/openorbit-patch/server-only/server/panel/ui/icon.png</Icon>
+  <Config Name="Panneau" Target="8077" Default="8077" Mode="tcp" Description="Le panneau d'administration (réseau local seulement)" Type="Port" Display="always" Required="true" Mask="false">8077</Config>
+  <Config Name="Passerelle des joueurs" Target="8443" Default="8443" Mode="tcp" Description="Pour SWAG (openorbit.subdomain.conf) ; inutile de l'ouvrir sur la box" Type="Port" Display="always" Required="true" Mask="false">8443</Config>
+  <Config Name="Données" Target="/data" Default="/mnt/user/appdata/openorbit" Mode="rw" Description="Sauvegardes, réglages, journaux, images du jeu" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/openorbit</Config>
+  <Config Name="Mot de passe du panneau" Target="OO_PANEL_PASSWORD" Default="" Mode="" Description="Obligatoire : demandé à l'ouverture du panneau" Type="Variable" Display="always" Required="true" Mask="true"></Config>
+  <Config Name="Langue" Target="OO_LANG" Default="fr" Mode="" Description="Langue du panneau au premier démarrage (fr, en, de, es, pl, pt, ru, tr)" Type="Variable" Display="advanced" Required="false" Mask="false">fr</Config>
+  <Config Name="Fuseau horaire" Target="TZ" Default="Europe/Brussels" Mode="" Description="Les événements du jeu suivent l'heure locale" Type="Variable" Display="advanced" Required="false" Mask="false">Europe/Brussels</Config>
+</Container>
