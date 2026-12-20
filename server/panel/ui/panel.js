@@ -393,7 +393,7 @@ function renderPlayBody() {
   } else {
     left = h('div', null,
       h('div', { class: 'row', style: { gap: '8px' } }, h('span', { class: 'slot-name' }, a.name),
-        btn(T('Switch'), ev => switchSaveMenu(ev.currentTarget), 'ghost sm', 'refresh')),
+        SERVER ? null : btn(T('Switch'), ev => switchSaveMenu(ev.currentTarget), 'ghost sm', 'refresh')),
       h('div', { class: 'pilot' }, firmaCls(a.company) ? art('company_' + firmaCls(a.company), 'crest-sm') : null, a.pilot, badge(a.company, firmaCls(a.company)), a.clan ? badge('[' + a.clan + ']', 'info') : null),
       h('div', { class: 'meta' },
         [[T('Level'), a.level], [T('Ship'), a.ship], [T('Map'), a.map], [T('Play time'), fmtDur(a.play_sec)],

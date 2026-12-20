@@ -773,7 +773,7 @@ def warnings(folder=False, table=False):
         out.append({'type': 'warning', 'text': _("You are on a friend's server (%s): Play is unavailable. Leave from the Play with Friends page.",
                                                FRD.m['address']), 'page': 'friend'})
     slot = SAV.active()
-    if not slot:
+    if not slot and not SERVER_ONLY:                   # a dedicated server makes its own (host_save)
         out.append({'type': 'error', 'text': _('No saves yet: create a new save on the Saves page.'), 'page': 'saves'})
     c = IST.check(client_folder() if folder is False else folder)
     if not c['valid'] and DL.running():
@@ -924,6 +924,8 @@ def api_manage():
     on = bool(CFG.get('remote_access') and url and CFG.get('remote_discord_id') and CFG.get('remote_discord_secret'))
     out = []
     for e in SAV.list():
+        if SAV.meta(e['id']).get('host'):             # the dedicated server's own save: never a player's
+            continue
         d = SAV.meta(e['id']).get('discord') or {}
         out.append({'id': e['id'], 'name': e['name'], 'pilot': e.get('pilot'), 'level': e.get('level'), 'company': e.get('company'),
                     'discord': {'id': str(d.get('id')), 'name': d.get('name') or ''} if d.get('id') else None})
@@ -2486,6 +2488,8 @@ def h_post(path, b):
     if path == '/api/saves/admin':
         return api_save_admin(str(b.get('id') or ''), b.get('values') or {})
     if path == '/api/saves/active':
+        if SERVER_ONLY and not SAV.meta(slot_arg(b)).get('host'):      # a dedicated server runs on its own save (host_save)
+            raise Error(_("On a dedicated server the server's own save stays active; the players' saves are played from the OpenOrbit client."))
         return {'id': SAV.set_active(slot_arg(b))}
     if path == '/api/saves/rename':
         return SAV.rename(slot_arg(b), b.get('name'))
@@ -2902,6 +2906,24 @@ def main():
         shutdown()
 
 
+def host_save():
+    """Fork (user request 2026-12-20): the dedicated server's own save, made by itself: it gives the server its world and game settings and is
+    never played (slot.json host). It is the active save; the players' saves come from the OpenOrbit client (remote_gateway.create) or the
+    Saves page."""
+    host = next((s for s in SAV.slots() if SAV.meta(s).get('host')), None)
+    if host is None:
+        try:
+            host = SAV.create(_('Server'), 'Server', 1)
+        except SaveError as e:
+            log('the host save could not be made: %s' % e)
+            return None
+        SAV.set_meta(host, host=True)
+        log('host save made: %s' % host)
+    if SAV.active() != host:
+        SAV.set_active(host)
+    return host
+
+
 def main_server():
     """The dedicated server (SERVER_ONLY): the panel on HOST:PORT, the servers started with the active save, nothing of the game client."""
     srv = Server((HOST, PORT), Handler)
@@ -2913,8 +2935,7 @@ def main_server():
         CFG.update({'setup_done': True, 'remote_access': True})     # the players come through Remote access
     if not CFG.get('lang'):                          # the wizard's first question: the language (OO_LANG, e.g. fr; else English)
         CFG.update({'lang': os.environ.get('OO_LANG') if os.environ.get('OO_LANG') in D.LANGUAGES else 'en'})
-    if not CFG.get('active_save') and SAV.slots():
-        CFG.update({'active_save': SAV.slots()[0]})
+    host_save()
     threading.Thread(target=ticker, daemon=True).start()
     import signal
     signal.signal(signal.SIGTERM, lambda *a: threading.Thread(target=shutdown).start())   # docker stop: the servers save and close

@@ -87,5 +87,31 @@ class DedicatedServer(unittest.TestCase):
             self.assertTrue(PN.h_get('/api/panel_settings', {})['server_only'])
 
 
+class HostSave(unittest.TestCase):
+    """Fork 2026-12-20: the dedicated server makes its own save (host_save), keeps it active, never offers it to a player."""
+    def setUp(self):
+        import config as PC
+        import saves as SV
+        d = tempfile.mkdtemp(prefix='oo_host_')
+        self.cfg = PC.PanelConfig(os.path.join(d, 'panel.json'))
+        self.store = SV.Saves(self.cfg, root=os.path.join(d, 'slots'), trash=os.path.join(d, 'trash'))
+        for p in (mock.patch.object(PN, 'SAV', self.store), mock.patch.object(PN, 'CFG', self.cfg), mock.patch.object(PN, 'SERVER_ONLY', True),
+                  mock.patch.object(PN, 'gateway_recent', lambda: [])):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_made_once_and_kept_active(self):
+        host = PN.host_save()
+        self.assertTrue(host and self.store.meta(host)['host'])
+        self.assertEqual(self.store.active(), host)
+        player = self.store.create('Luffy', 'Luffy', 2)
+        self.assertEqual(PN.host_save(), host)                       # not made again
+        self.assertEqual(len(self.store.slots()), 2)
+        self.assertEqual([s['id'] for s in PN.api_manage()['saves']], [player])     # never linked to a player
+        with self.assertRaises(PN.Error):
+            PN.h_post('/api/saves/active', {'id': player})
+        self.assertFalse(any(w.get('page') == 'saves' and w['type'] == 'error' for w in PN.warnings(folder='/nowhere')))
+
+
 if __name__ == '__main__':
     unittest.main()

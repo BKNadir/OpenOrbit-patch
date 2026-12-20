@@ -17,11 +17,14 @@ pas de fenêtre. Les joueurs se connectent avec le **client OpenOrbit**, par l'a
 - `--host=0.0.0.0` (ou `OO_PANEL_HOST`) ouvre le panneau au réseau. Un **mot de passe** est alors obligatoire
   (`OO_PANEL_PASSWORD`) et il est demandé sur une page de connexion. Sans mot de passe, le panneau refuse de démarrer.
 
-## La sauvegarde « hôte »
+## Les sauvegardes
 
-Le serveur a toujours une sauvegarde active. Elle lui donne **son monde et ses réglages du jeu**, mais elle **ne se
-joue pas à distance**. Crée une sauvegarde dédiée, par exemple « Serveur », et rends-la active. Les sauvegardes des
-joueurs sont les autres : lie chacune à un compte Discord sur la page **Gérer**.
+- **La sauvegarde du serveur** (« Serveur ») est créée toute seule au premier démarrage et reste toujours active. Elle
+  donne au serveur **son monde et ses réglages du jeu** (page Réglages du jeu), mais personne ne la joue.
+- **Les joueurs créent leurs sauvegardes depuis le client OpenOrbit**, une fois connectés avec Discord. Chaque sauvegarde
+  est liée automatiquement à leur compte. Le nombre de sauvegardes par compte se règle dans Accès à distance
+  (« Sauvegardes qu'un joueur peut créer », 1 par défaut, 0 pour l'interdire).
+- **L'administrateur** peut aussi en créer (page Sauvegardes) et les attribuer à un compte Discord (page **Gérer**).
 
 ## Installation sur Unraid
 
@@ -69,11 +72,10 @@ Le panneau s'ouvre sur `http://<ip-unraid>:8077/`.
 
 ### 5. Premier test
 
-1. Panneau > Sauvegardes : crée « Serveur » (sauvegarde hôte, active) et une sauvegarde pour toi.
-2. Dans le client OpenOrbit, entre l'adresse `openorbit.koinkoin.duckdns.org`, puis clique **Se connecter avec
+1. Dans le client OpenOrbit, entre l'adresse `openorbit.koinkoin.duckdns.org`, puis clique **Se connecter avec
    Discord**.
-3. Panneau > **Gérer** : ton compte apparaît parmi les connectés récents. Lie-le à ta sauvegarde.
-4. Client > **Actualiser**, puis **Jouer**.
+2. Sous « Sauvegardes du serveur », **Nouvelle sauvegarde** : nom du pilote et firme, puis **Créer**.
+3. **Jouer**.
 
 ## Sans Docker
 
