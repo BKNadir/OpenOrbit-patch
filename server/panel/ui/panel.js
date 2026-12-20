@@ -564,7 +564,7 @@ async function prepareImages(stay) {
   if (S.page !== 'play' && !stay) go('play');
   else S.sig.play = null;                         // the next status poll draws the steps
 }
-const imagesButton = (cls = 'sm') => REMOTE ? null : btn(T('Prepare the game images'), () => prepareImages(), cls, 'zap');
+const imagesButton = (cls = 'sm') => REMOTE || SERVER ? null : btn(T('Prepare the game images'), () => prepareImages(), cls, 'zap');
 // fork (user request 2026-12-20): without a game client here (a dedicated server), the images come as a zip of a client's
 // BepInEx/openorbit/images folder (game_images.py; a player's OpenOrbit client also sends it by itself)
 const importImagesButton = (cls = 'sm') => REMOTE ? null : btn(T('Import the game images (zip)…'), () => {

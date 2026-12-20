@@ -230,7 +230,7 @@ function seLock() {
       h('p', null, T("The character editor shows items with the game's own icons, names and descriptions. They are made once from the installed game (about a minute, with the game closed); then the editor opens.")),
       h('p', { class: 'small muted' }, T('No game client on this computer? Import the images: a zip of the BepInEx/openorbit/images folder of a game client. A player of this server also sends them by itself.')),
       h('div', { class: 'row', style: { justifyContent: 'center', gap: '8px' } }, imagesButton('primary'), importImagesButton(),
-        btn(T('Client page'), () => go('client'), 'ghost', 'monitor'), btn(T('Try again'), () => renderEditor(), '', 'refresh')))));
+        SERVER ? null : btn(T('Client page'), () => go('client'), 'ghost', 'monitor'), btn(T('Try again'), () => renderEditor(), '', 'refresh')))));
 }
 
 // apply the actions to the draft (save_editor.OPS); on success the new view is drawn -> was it successful
