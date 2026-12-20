@@ -36,6 +36,8 @@ reach, https://...) are set: /api/info says login: "discord"; every request abou
   POST /api/save/delete {save}        the save goes to the trash (save/trash, recoverable from the panel)
   POST /api/save/create {pilot, company}   a new save of the player's, linked to their account (fork 2026-12-20): at most save_limit
                                       saves per account (0: off), a pilot name not used on the server; game settings from the main save
+  POST /api/images                    (fork 2026-12-20) the game images from a player's client (a zip of its plugin dump), taken only while
+                                      the server has none (game_images.py); with the Discord sign-in, from a signed-in player
   GET  /api/admin/recent              (X-Key: the management key; the panel) players who signed in since the gateway started
 
 Without Discord, every save of the server is listed. An optional server password (password) is
@@ -56,6 +58,7 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 import paths as PTH          # noqa: E402
 import remote_accounts as ACC  # noqa: E402
+import game_images as GI       # noqa: E402
 import websocket as WS       # noqa: E402
 
 PLUGIN = os.path.join(HERE, 'panel', 'plugin', 'OpenOrbitPatch.dll')
@@ -513,6 +516,23 @@ class Handler(BaseHTTPRequestHandler):
             ACC.seen(u)
         return u
 
+    def images(self):
+        """POST /api/images: a player's client sends the game images while the server has none."""
+        n = int(self.headers.get('Content-Length') or 0)
+        if GI.ready() or (discord() and not self.user()):
+            self.rfile.read(min(n, 1 << 16))
+            return (409, {'error': 'images', 'message': 'The server already has the game images.'}) if GI.ready() \
+                else (401, {'error': 'login', 'message': 'Sign in with Discord first.'})
+        try:
+            count = GI.install_stream(self.rfile, n)
+        except GI.ImageError as e:
+            return 400, {'error': 'images', 'message': str(e)}
+        except OSError as e:
+            log('remote gateway: game images not saved: %r' % e)
+            return 500, {'error': 'images', 'message': 'The game images could not be saved.'}
+        log('remote gateway: game images received from a player (%d files)' % count)
+        return 200, {'ok': True, 'files': count}
+
     def html(self, code, text):
         data = text.encode('utf8')
         self.send_response(code)
@@ -534,7 +554,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.command == 'GET' and u.path == '/api/info':
                 return self.reply(200, {'name': CFG['name'], 'client_version': client_version(), 'protocol': PROTOCOL,
                                         'password': bool(CFG['password']), 'plugin': plugin_sha(), 'login': 'discord' if discord() else None,
-                                        'create': int(CFG['save_limit'] or 0) if discord() else 0})
+                                        'create': int(CFG['save_limit'] or 0) if discord() else 0, 'images': GI.ready()})
             if self.command == 'GET' and u.path == '/auth/discord/callback':
                 return self.html(*callback({k: v[0] for k, v in parse_qs(u.query).items()}))
             if self.command == 'POST' and u.path == '/api/auth/start':
@@ -551,6 +571,8 @@ class Handler(BaseHTTPRequestHandler):
                 b = json.loads(self.body().decode('utf8') or '{}')
                 fn = {'/api/save/rename': rename, '/api/save/delete': delete, '/api/save/create': create}[u.path]
                 return self.reply(*fn(b if isinstance(b, dict) else {}, self.user()))
+            if self.command == 'POST' and u.path == '/api/images':
+                return self.reply(*self.images())
             if self.command == 'GET' and u.path == '/api/admin/recent':
                 if not CFG['key'] or not secrets_equal(self.headers.get('X-Key') or '', CFG['key']):
                     return self.reply(403, {'error': 'key', 'message': 'Forbidden.'})

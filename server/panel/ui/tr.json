@@ -3886,5 +3886,9 @@
 "Auto Mode is not allowed for this save: ask the server's admin.": "Bu kayıt için Otomatik Mod izinli değil: sunucunun yöneticisine sorun.",
 "This save’s player may turn on and set Auto Mode from the OpenOrbit client.": "Bu kaydın oyuncusu Otomatik Mod'u OpenOrbit istemcisinden açıp ayarlayabilir.",
 "Auto Mode allowed for {0}.": "{0} için Otomatik Mod izinli.",
-"Auto Mode no longer allowed for {0}.": "{0} için Otomatik Mod artık izinli değil."
+"Auto Mode no longer allowed for {0}.": "{0} için Otomatik Mod artık izinli değil.",
+"Import the game images (zip)…": "Oyun görsellerini içe aktar (zip)…",
+"Importing the game images…": "Oyun görselleri içe aktarılıyor…",
+"Game images imported.": "Oyun görselleri içe aktarıldı.",
+"No game client on this computer? Import the images: a zip of the BepInEx/openorbit/images folder of a game client. A player of this server also sends them by itself.": "Bu bilgisayarda oyun istemcisi yok mu? Görselleri içe aktarın: bir oyun istemcisinin BepInEx/openorbit/images klasörünün zip'i. Bu sunucunun bir oyuncusu da bunları kendiliğinden gönderir."
 }
