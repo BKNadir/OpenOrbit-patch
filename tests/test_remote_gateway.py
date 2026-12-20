@@ -344,6 +344,29 @@ class GameMenus(unittest.TestCase):
         self.assertEqual(self.menu('game/skylab')[0], 409)                      # not logged in to the game yet
         self.assertEqual(self.menu('languages')[0], 200)
 
+    def test_auto_mode_only_when_allowed(self):
+        """Fork 2026-12-20: Auto Mode of the joined save from the client's menus, only if the admin allowed it (slot.json auto_mode)."""
+        from unittest.mock import patch
+        p = patch.object(GW.PTH, 'slot_dir', lambda slot, root=None: os.path.join(self.saves, slot))    # the panel's slots: this test's saves
+        p.start()
+        self.addCleanup(p.stop)
+        meta = os.path.join(self.saves, 'mdluffy', 'slot.json')
+        with open(meta, 'w') as fh:
+            json.dump({'name': 'Mine'}, fh)
+        self.assertEqual(self.menu('remote')[1], {'pilot': False})
+        self.assertEqual(self.menu('pilot')[0], 403)
+        self.assertEqual(self.menu('pilot/start', {'slot': 'mdluffy'})[0], 403)
+        with open(meta, 'w') as fh:
+            json.dump({'name': 'Mine', 'auto_mode': True}, fh)
+        self.assertEqual(self.menu('remote')[1], {'pilot': True})
+        code, out = self.menu('pilot?slot=alt')                     # another save asked for: the joined one is answered
+        self.assertEqual((code, out['slot']), (200, 'mdluffy'))
+        self.assertEqual([k['id'] for k in self.menu('pilot/saves')[1]['saves']], ['mdluffy'])
+        code, out = self.menu('pilot/start', {'slot': 'alt'})
+        self.assertEqual((code, out['slot'], out['config']['enabled']), (200, 'mdluffy', True))
+        self.assertFalse(os.path.exists(os.path.join(self.saves, 'alt', 'pilot.json')))
+        self.assertEqual(self.menu('pilot/stop', {})[1]['config']['enabled'], False)
+
     def test_no_session_no_menus(self):
         self.assertEqual(self.menu('game/shop', session=None)[0], 401)
         self.assertEqual(self.menu('game/shop', session='nope')[0], 401)

@@ -3871,5 +3871,9 @@
 "Client secret": "Secreto de cliente",
 "A Discord user ID is a number (Discord: Settings > Advanced > Developer mode, then right-click the user > Copy User ID).": "Un ID de usuario de Discord es un número (Discord: Ajustes > Avanzado > Modo desarrollador, luego clic derecho en el usuario > Copiar ID de usuario).",
 "Saves a player may create": "Partidas que un jugador puede crear",
-"With the Discord sign-in, a player creates their own saves from the OpenOrbit client, linked to their account (0: only you create them, on the Saves page).": "Con el inicio de sesión de Discord, un jugador crea sus propias partidas desde el cliente OpenOrbit, vinculadas a su cuenta (0: solo tú las creas, en la página Partidas)."
+"With the Discord sign-in, a player creates their own saves from the OpenOrbit client, linked to their account (0: only you create them, on the Saves page).": "Con el inicio de sesión de Discord, un jugador crea sus propias partidas desde el cliente OpenOrbit, vinculadas a su cuenta (0: solo tú las creas, en la página Partidas).",
+"Auto Mode is not allowed for this save: ask the server's admin.": "El modo automático no está permitido para esta partida: pregunta al administrador del servidor.",
+"This save’s player may turn on and set Auto Mode from the OpenOrbit client.": "El jugador de esta partida puede activar y ajustar el modo automático desde el cliente OpenOrbit.",
+"Auto Mode allowed for {0}.": "Modo automático permitido para {0}.",
+"Auto Mode no longer allowed for {0}.": "El modo automático ya no está permitido para {0}."
 }

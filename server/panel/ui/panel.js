@@ -14,6 +14,8 @@ const I18N = { lang: 'tr', dict: {}, list: [{ code: 'tr', name: 'Türkçe', loca
 // fork (user request 2026-12-20): the remote mode, the OpenOrbit client's in-game menus: this page served by the server's remote gateway
 // (remote_gateway.py /menus/), through the client (its requests carry the joined save); only Shop, Hangar, Skylab, Auction
 const REMOTE = !!document.querySelector('meta[name="remote-menus"]');
+let REMOTE_PILOT = false;                 // REMOTE: the admin allows Auto Mode for the joined save (remote_gateway /menus/api/remote)
+const remotePage = p => p.game || (p.id === 'pilot' && REMOTE_PILOT);
 function T(s, ...a) {
   let r = I18N.dict[s] ?? s;
   if (a.length) r = r.replace(/\{(\d+)\}/g, (m, i) => a[+i] == null ? '' : String(a[+i]));
@@ -264,7 +266,7 @@ function buildNav() {
   const nav = $('#nav');
   if (REMOTE) {
     nav.replaceChildren(h('div', { class: 'nav-game', id: 'nav-game' }, h('div', { class: 'nav-title' }, T('In-game')),
-      PAGES.filter(p => p.game).map(p => h('button', { 'data-page': p.id, class: p.id === S.page ? 'active' : null, onclick: () => go(p.id) },
+      PAGES.filter(remotePage).map(p => h('button', { 'data-page': p.id, class: p.id === S.page ? 'active' : null, onclick: () => go(p.id) },
         GI.index?.sprite[p.sprite] ? sprite(p.sprite, 18) : icon(p.ic), h('span', null, T(p.name))))));
     return;
   }
@@ -277,7 +279,7 @@ function buildNav() {
       PAGES.filter(p => p.game).map(navBtn)));
 }
 function go(id, push = true) {
-  if (!PAGES.find(p => p.id === id && (!REMOTE || p.game))) id = REMOTE ? 'shop' : 'play';
+  if (!PAGES.find(p => p.id === id && (!REMOTE || remotePage(p)))) id = REMOTE ? 'shop' : 'play';
   S.timers.forEach(clearInterval); S.timers = [];
   S.page = id; S.sig = {}; document.body.dataset.page = id;      // the page title's scene (panel.css .topbar)
   if (push && location.hash !== '#' + id) history.replaceState(null, '', '#' + id);
@@ -2484,7 +2486,7 @@ const GAME_PAGES = [['shop', N('Shop'), 'shop_normal', 'cart'], ['hangar', N('Ha
 function gameHeader(v, page, ...extras) {
   const currency = (name, n) => h('span', { class: 'pill shop-currency' }, art('source_' + name, 'shop-resource'), h('b', null, fmtN(n)));
   return h('div', { class: 'card game-top' },
-    h('div', { class: 'game-tabs' }, GAME_PAGES.filter(([id]) => !REMOTE || PAGES.some(p => p.id === id && p.game)).map(([id, name, sp, iconEl]) => h('button', { class: 'game-tab' + (id === page ? ' on' : ''), type: 'button',
+    h('div', { class: 'game-tabs' }, GAME_PAGES.filter(([id]) => !REMOTE || PAGES.some(p => p.id === id && remotePage(p))).map(([id, name, sp, iconEl]) => h('button', { class: 'game-tab' + (id === page ? ' on' : ''), type: 'button',
       onclick: () => id !== page && go(id) }, GI.index?.sprite[sp] ? sprite(sp, 22) : icon(iconEl), h('span', null, T(name))))),
     h('div', { class: 'row wrap', style: { gap: '8px', justifyContent: 'flex-end' } }, currency('credits', v.credits), currency('uridium', v.uridium),
       h('span', { class: 'pill ' + (v.in_station ? 'game-safe' : 'game-space'), title: v.in_station ? T('Equipment can be changed.') : T('Equipment can only be changed in a safe zone.') },
@@ -3055,6 +3057,7 @@ const RENDER = { play: renderPlay, friend: renderFriends, saves: () => renderSav
 async function boot() {
   if (REMOTE) {                                           // the OpenOrbit client's in-game menus (buildNav): its language, no panel polling
     try { I18N.list = (await api('/api/languages')).languages; } catch (e) { /* the built-in list */ }
+    try { REMOTE_PILOT = !!(await api('/api/remote')).pilot; } catch (e) { /* the four menus only */ }
     await setLang(new URLSearchParams(location.search).get('lang') || guessLang());
     document.body.classList.add('remote-menus');
     if (new URLSearchParams(location.search).get('embed')) {     // inside the OpenOrbit client's page: its own sidebar, its page changes

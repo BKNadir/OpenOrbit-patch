@@ -20,6 +20,9 @@ player plays a save of this server (the saves stay on the server), the same way 
   *    /menus/api/game/<route>        those menus' requests for the save of a session joined here (X-Session header): through the game
                                       server's panel channel (panel_channel.py, ?record=<save>), as the panel does for its own player
   GET  /menus/api/languages           the panel's languages
+  GET  /menus/api/remote              what the joined save may use besides the four menus: {pilot} (fork 2026-12-20)
+  *    /menus/api/pilot...            Auto Mode of the joined save (panel/pilot_panel.py: its pilot.json and status), only when the admin
+                                      allowed it for that save (slot.json auto_mode, the panel's Manage page)
 
 Discord sign-in (fork, user request 2026-12-20; remote_accounts.py), on when discord_id, discord_secret and url (the address players
 reach, https://...) are set: /api/info says login: "discord"; every request about saves then carries the player's token
@@ -162,7 +165,8 @@ def saves(user=None):
         with LOCK:
             open_ = s in SESSIONS.values()
         e = {'id': s, 'name': meta.get('name') or s, 'pilot': pl.get('userName') or '?', 'level': pl.get('level', 1),
-             'company': COMPANIES.get(pl.get('factionId'), '?'), 'ship': g.get('typeId'), 'main': s == CFG['main'], 'open': open_}
+             'company': COMPANIES.get(pl.get('factionId'), '?'), 'ship': g.get('typeId'), 'main': s == CFG['main'], 'open': open_,
+             'auto': bool(meta.get('auto_mode'))}
         try:                                          # fork 2026-12-20: what the client's save card shows (the panel's summary)
             sm = _summary(d)
             e.update({k: sm.get(k) for k in ('ship_name', 'map', 'credits', 'uridium', 'honor', 'ep', 'clan', 'play_sec')})
@@ -420,11 +424,41 @@ def menus(method, sub, query, raw, session, lang=None):
     return code, out
 
 
+def auto_allowed(save):
+    """May this save's player use Auto Mode from the client (the admin's choice on the Manage page: slot.json auto_mode)?"""
+    return bool(_json(os.path.join(CFG['saves'], save, 'slot.json')).get('auto_mode'))
+
+
+def pilot(method, sub, query, raw, save):
+    """Auto Mode for the joined save: the panel's pilot_panel on that save only (its list of saves is that one)."""
+    if not auto_allowed(save):
+        return 403, {'error': ("Auto Mode is not allowed for this save: ask the server's admin.",)}
+    if os.path.join(HERE, 'panel') not in sys.path:
+        sys.path.append(os.path.join(HERE, 'panel'))
+    import pilot_panel as PP
+    path = '/api/' + sub
+    try:
+        if method == 'GET' and path == '/api/pilot/saves':
+            return 200, {'saves': [k for k in PP.saves() if k['id'] == save]}
+        if method == 'GET' and path == '/api/pilot':
+            return 200, PP.get(path, {'slot': save})
+        if method == 'POST' and path in ('/api/pilot', '/api/pilot/start', '/api/pilot/stop', '/api/pilot/profile'):
+            b = json.loads(raw.decode('utf8') or '{}')
+            return 200, PP.post(path, dict(b if isinstance(b, dict) else {}, slot=save))
+    except ValueError as e:
+        return 400, {'error': (str(e),)}
+    return 404, {'error': ('Unknown request: %s', sub)}
+
+
 def _menus(method, sub, query, raw, session):
     with LOCK:
         save = SESSIONS.get(session or '')
     if not save:
         return 401, {'error': ('Play the save from the OpenOrbit client first.',)}   # 401: the panel page reloads on a 403
+    if sub == 'remote':
+        return 200, {'pilot': auto_allowed(save)}
+    if sub == 'pilot' or sub.startswith('pilot/'):
+        return pilot(method, sub, query, raw, save)
     if not sub.startswith('game/'):
         return 404, {'error': ('Unknown request: %s', sub)}
     sub = sub[len('game/'):]
