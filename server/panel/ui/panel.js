@@ -545,6 +545,22 @@ async function prepareImages(stay) {
   else S.sig.play = null;                         // the next status poll draws the steps
 }
 const imagesButton = (cls = 'sm') => REMOTE ? null : btn(T('Prepare the game images'), () => prepareImages(), cls, 'zap');
+// fork (user request 2026-12-20): without a game client here (a dedicated server), the images come as a zip of a client's
+// BepInEx/openorbit/images folder (game_images.py; a player's OpenOrbit client also sends it by itself)
+const importImagesButton = (cls = 'sm') => REMOTE ? null : btn(T('Import the game images (zip)…'), () => {
+  const f = h('input', { type: 'file', accept: '.zip', style: { display: 'none' }, onchange: async () => {
+    const file = f.files[0]; f.remove(); if (!file) return;
+    toast(T('Importing the game images…'), 'info', 8000);
+    try {
+      const r = await fetch('/api/images/import', { method: 'POST', headers: { 'X-Panel-Token': TOKEN }, body: file });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
+      toast(T('Game images imported.'), 'ok');
+      GI.index = null; GI.lang = null; await loadGameImages(); go(S.page);
+    } catch (e) { toast(e.message, 'err'); }
+  } });
+  document.body.append(f); f.click();
+}, cls, 'upload');
 
 // ---- live status (the game server's live_status.json; live_status.py, /api/live)
 async function liveTick() {

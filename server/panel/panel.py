@@ -43,6 +43,7 @@ from lang import t as _        # noqa: E402
 import client as IST         # noqa: E402
 import client_runner as RUN     # noqa: E402
 import client_patch as PATCH   # noqa: E402
+import game_images as GIM      # noqa: E402
 import processes as PR         # noqa: E402
 from saves import Saves, SaveError, COMPANIES  # noqa: E402
 from config import PanelConfig  # noqa: E402
@@ -326,10 +327,16 @@ def game_channel(route, body=None):
 
 def game_image(name):
     """The atlas page, index or name file dumped by the plugin -> path (None if absent)."""
-    if not re.fullmatch(r'[\w.-]+\.(png|json)', name) or not client_folder():
+    if not re.fullmatch(r'[\w.-]+\.(png|json)', name):
         return None
+    if not client_folder():
+        p = os.path.join(GIM.folder(), name)            # fork: no client here (a dedicated server): the server's own copy
+        return p if GIM.ready() and os.path.isfile(p) else None
     p = os.path.join(client_folder(), 'BepInEx', 'openorbit', 'images', name)      # folder dumped by the plugin
-    return p if os.path.isfile(p) else None
+    if os.path.isfile(p) and PATCH.images_ready(client_folder()):
+        return p
+    p = os.path.join(GIM.folder(), name)                # fork: the server's own copy (game_images.py: from a player's client or imported)
+    return p if GIM.ready() and os.path.isfile(p) else None
 
 
 def _downloaded(path):
@@ -1137,7 +1144,7 @@ def readiness(folder):
     """The Play page's readiness line: client present, BepInEx (the plugin) installed, the game images dumped (character editor, in-game pages,
     World Editor) and the ships' 3D models (Saves, character editor, hangar)."""
     ok = IST.check(folder)['valid']
-    return {'client': ok, 'plugin': ok and PATCH.installed(folder), 'images': ok and PATCH.images_ready(folder),
+    return {'client': ok, 'plugin': ok and PATCH.installed(folder), 'images': (ok and PATCH.images_ready(folder)) or GIM.ready(),
             'models': ok and PATCH.models_ready(folder)}
 
 
@@ -2761,6 +2768,18 @@ class Handler(BaseHTTPRequestHandler):
             self.rfile.read(max(0, min(n, 1 << 16)))         # closing with the body unread resets the connection on Windows: the 403 could get lost
             return self._send(403, {'error': 'host'})
         u = urlparse(self.path)
+        if u.path == '/api/images/import':           # fork: the game images as a zip (game_images.py), streamed: about 110 MB
+            if self.headers.get('X-Panel-Token') != TOKEN:
+                self.rfile.read(max(0, min(n, 1 << 16)))
+                return self._send(403, {'error': _('Invalid token: reopen the panel.')})
+            try:
+                count = GIM.install_stream(self.rfile, n)
+            except GIM.ImageError as e:
+                return self._send(400, {'error': _(str(e))})
+            except OSError as e:
+                return self._send(500, {'error': _('Unexpected error: %r', e)})
+            log('game images imported (%d files)' % count)
+            return self._send(200, {'ok': True, 'files': count})
         raw = self.rfile.read(n) if n else b''
         if u.path == '/api/show':                  # second launch: reopen the window
             threading.Thread(target=open_window, args=('http://127.0.0.1:%d/' % PORT,), daemon=True).start()

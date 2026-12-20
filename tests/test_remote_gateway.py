@@ -482,6 +482,31 @@ class DiscordSignIn(unittest.TestCase):
         finally:
             GW.CFG['save_limit'] = 1
 
+    def test_images_from_a_player(self):
+        """Fork 2026-12-20: a player's client sends the game images while the server has none (game_images.py)."""
+        import io, zipfile
+        from unittest.mock import patch
+        dest = tempfile.mkdtemp(prefix='oo_gw_img_')
+        b = io.BytesIO()
+        with zipfile.ZipFile(b, 'w') as z:
+            z.writestr('p.png', b'x')
+            z.writestr('dizin.json', '{"pages": {}}')
+        data = b.getvalue()
+        with patch.object(GW.GI, 'folder', lambda: dest):
+            self.assertFalse(self.req('/api/info')[1]['images'])
+            post = lambda tok: OPENER.open(Request(self.base + '/api/images', data=data, method='POST',
+                                                   headers=dict({'Content-Type': 'application/zip'}, **({'Authorization': 'Bearer ' + tok} if tok else {}))), timeout=5)
+            with self.assertRaises(HTTPError) as e:
+                post(None)
+            self.assertEqual(e.exception.code, 401)                    # the Discord sign-in: a signed-in player only
+            tok = self.sign_in('444444', 'Img')
+            with post(tok) as r:
+                self.assertEqual(json.loads(r.read())['files'], 2)
+            self.assertTrue(self.req('/api/info')[1]['images'])
+            with self.assertRaises(HTTPError) as e:
+                post(tok)
+            self.assertEqual(e.exception.code, 409)                    # taken once: no one replaces them
+
     def test_tokens(self):
         import time
         acc = GW.ACC

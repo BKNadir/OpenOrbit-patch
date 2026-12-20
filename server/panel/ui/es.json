@@ -3875,5 +3875,9 @@
 "Auto Mode is not allowed for this save: ask the server's admin.": "El modo automático no está permitido para esta partida: pregunta al administrador del servidor.",
 "This save’s player may turn on and set Auto Mode from the OpenOrbit client.": "El jugador de esta partida puede activar y ajustar el modo automático desde el cliente OpenOrbit.",
 "Auto Mode allowed for {0}.": "Modo automático permitido para {0}.",
-"Auto Mode no longer allowed for {0}.": "El modo automático ya no está permitido para {0}."
+"Auto Mode no longer allowed for {0}.": "El modo automático ya no está permitido para {0}.",
+"Import the game images (zip)…": "Importar las imágenes del juego (zip)…",
+"Importing the game images…": "Importando las imágenes del juego…",
+"Game images imported.": "Imágenes del juego importadas.",
+"No game client on this computer? Import the images: a zip of the BepInEx/openorbit/images folder of a game client. A player of this server also sends them by itself.": "¿No hay cliente del juego en este ordenador? Importa las imágenes: un zip de la carpeta BepInEx/openorbit/images de un cliente del juego. Un jugador de este servidor también las envía por sí solo."
 }
