@@ -66,7 +66,8 @@ def pick(pilot, a, s, now):
     aliens, pilots = pilot.act.ally_attackers(a, now)
     if pilots:                                          # several: the nearest one each time
         return 'pilot', min(pilots, key=lambda p: B.dist(hx, hy, p['x'], p['y']))
-    npcs = {n['id']: n for n in s['npcs'] if n['ok'] and not n.get('forbidden')}
+    # the ally's own aliens too (its tag, a bot of the group / clan it fights: act/base.ally_attackable): helping is firing at them
+    npcs = {n['id']: n for n in s['npcs'] if (n['ok'] or n.get('ally_ok')) and not n.get('forbidden')}
     attackers = [npcs[i] for i in aliens if i in npcs]
     t = npcs.get(a['target']) if a['firing'] else None
     near = lambda lst: min(lst, key=lambda n: B.dist(hx, hy, n['x'], n['y'])) if lst else None
